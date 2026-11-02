@@ -896,7 +896,7 @@ class EmbyPlayer(MoviePlayer):
 
 	def loadAndParseSubs(self, stream_url):
 		try:
-			response = get(stream_url, timeout=15)
+			response = get(stream_url, timeout=(10, 60))
 			if response.status_code != 404:
 				intermediate_text = response.content.decode("utf-8", errors='replace')
 				try:

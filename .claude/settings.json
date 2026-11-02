@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m py_compile EmbyList.py EmbyGridList.py EmbyVersionPanel.py EmbySeasonsBar.py)",
+      "Bash(python -m py_compile EmbyList.py)",
+      "Bash(python -m py_compile EmbyGridList.py EmbyVersionPanel.py EmbySeasonsBar.py)"
+    ]
+  }
+}
