@@ -9,6 +9,8 @@
 		<key id="KEY_YELLOW" mapto="yellow" flags="m" />
 		<key id="KEY_BLUE" mapto="blue" flags="m" />
 		<key id="KEY_MENU" mapto="menu" flags="m" />
+		<key id="KEY_INFO" mapto="info" flags="m" />
+		<key id="KEY_EPG" mapto="epg" flags="m" />
 	</map>
 	<map context="E2EmbyPlayActions">
 		<key id="KEY_PLAY" mapto="play" flags="m" />

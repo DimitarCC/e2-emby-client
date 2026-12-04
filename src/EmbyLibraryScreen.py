@@ -1,5 +1,5 @@
 from os.path import join
-from twisted.internet import threads
+from twisted.internet import reactor, threads
 from PIL import Image
 
 from enigma import eServiceReference, eTimer
@@ -25,6 +25,8 @@ from .EmbyLibraryHeaderButtons import EmbyLibraryHeaderButtons
 from .EmbyLibraryCharacterBar import EmbyLibraryCharacterBar
 from .EmbyLoadingScreen import showLoadingScreen
 from .EmbyNotification import NotificationalScreen
+from .EmbyToolbarChips import EmbyChip, EmbyChipBar, loadChipPixmaps
+from .EmbySortFilter import EmbySortFilterState, EmbyOptionsOverlay, getDefaultSort, getSortLabel, KIND_MOVIES, KIND_SERIES, KIND_BOXSETS, KIND_ALBUMS, KIND_ARTISTS
 from .Variables import plugin_dir, PAGERSUPPORT
 from . import _
 
@@ -41,7 +43,7 @@ MODE_ARTIST_ALBUMS = 5
 
 
 class E2EmbyLibrary(NotificationalScreen):
-	pager = """<widget addon="Pager" connection="list" position="90,145+e-220+10" size="e-20-90,25" transparent="1" backgroundColor="background" zPosition="40" />"""
+	pager = """<widget addon="Pager" connection="list" position="745,145+e-220+10" size="500,25" transparent="1" backgroundColor="background" zPosition="40" />"""
 	skin = [f"""<screen name="E2EmbyLibrary" position="fill">
 					<widget name="header" position="center,30" size="700,50" font="Bold;32" transparent="1" alphaBlend="1"/>
 					<ePixmap position="60,30" size="198,60" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/E2EmbyClient/emby-verysmall.png" alphatest="blend"/>
@@ -51,6 +53,40 @@ class E2EmbyLibrary(NotificationalScreen):
 					<widget name="charbar" position="40,130" size="40,e-130-70" scrollbarMode="showNever" itemHeight="40" font="Regular;20" transparent="1" />
 					<widget name="list" position="90,130" size="e-20-90,e-130-70" scrollbarMode="showOnDemand" iconWidth="225" iconHeight="315" font="Regular;22" transparent="1" />
 					{(pager if PAGERSUPPORT else "")}
+					<widget name="count_txt" position="e-350,e-62" size="300,34" font="Regular;22" foregroundColor="#aaaaaa" halign="right" valign="center" transparent="1" noWrap="1" zPosition="3"/>
+					<widget name="sort_bg" position="90,e-62" size="84,34" backgroundColor="#001e1e1e" cornerRadius="17" widgetBorderWidth="1" widgetBorderColor="#555555" zPosition="3"/>
+					<widget name="sort_cap" position="100,e-51" size="28,12" backgroundColor="#d4a82a" cornerRadius="6" zPosition="4"/>
+					<widget name="sort_icon" position="136,e-58" size="26,26" scale="1" alphatest="blend" zPosition="4"/>
+					<widget name="sort_txt" position="168,e-62" size="100,34" font="Regular;22" valign="center" transparent="1" noWrap="1" zPosition="4"/>
+					<widget name="sort_arrow" position="168,e-55" size="20,20" scale="1" alphatest="blend" zPosition="4"/>
+					<widget name="filter_bg" position="90,e-62" size="84,34" backgroundColor="#001e1e1e" cornerRadius="17" widgetBorderWidth="1" widgetBorderColor="#555555" zPosition="3"/>
+					<widget name="filter_cap" position="100,e-51" size="28,12" backgroundColor="#2d6db5" cornerRadius="6" zPosition="4"/>
+					<widget name="filter_icon" position="136,e-58" size="26,26" scale="1" alphatest="blend" zPosition="4"/>
+					<widget name="filter_txt" position="168,e-62" size="100,34" font="Regular;22" valign="center" transparent="1" noWrap="1" zPosition="4"/>
+					<widget name="reset_bg" position="90,e-62" size="84,34" backgroundColor="#001e1e1e" cornerRadius="17" widgetBorderWidth="1" widgetBorderColor="#555555" zPosition="3"/>
+					<widget name="reset_cap" position="100,e-51" size="28,12" backgroundColor="#32772b" cornerRadius="6" zPosition="4"/>
+					<widget name="reset_icon" position="136,e-58" size="26,26" scale="1" alphatest="blend" zPosition="4"/>
+					<widget name="empty_txt" position="90,420" size="e-110,120" font="Regular;32" halign="center" valign="center" foregroundColor="#888888" transparent="1" zPosition="5"/>
+					<widget name="ov_bg" position="0,0" size="100,100" backgroundColor="#00141414" cornerRadius="14" widgetBorderWidth="1" widgetBorderColor="#555555" zPosition="10"/>
+					<widget name="ov_icon" position="0,0" size="32,32" scale="1" alphatest="blend" zPosition="11"/>
+					<widget name="ov_title" position="0,0" size="100,40" font="Bold;30" valign="center" transparent="1" zPosition="11"/>
+					<widget name="ov_active" position="0,0" size="100,40" font="Regular;24" halign="right" valign="center" foregroundColor="#d4a82a" transparent="1" zPosition="11"/>
+					<widget name="ov_line" position="0,0" size="100,2" backgroundColor="#d4a82a" zPosition="11"/>
+					<widget name="ov_div" position="0,0" size="1,100" backgroundColor="#444444" zPosition="11"/>
+					<widget name="ov_foot" position="0,0" size="100,1" backgroundColor="#444444" zPosition="11"/>
+					<widget name="ov_cats" position="0,0" size="100,100" itemHeight="52" font="Regular;24" scrollbarMode="showNever" transparent="1" zPosition="11"/>
+					<widget name="ov_opts" position="0,0" size="100,100" itemHeight="52" font="Regular;24" scrollbarMode="showOnDemand" transparent="1" zPosition="11"/>
+					<widget name="ov_empty" position="0,0" size="100,100" font="Regular;26" halign="center" valign="center" foregroundColor="#888888" transparent="1" zPosition="12"/>
+					<widget name="ov_cap0" position="0,0" size="44,16" font="Bold;18" halign="center" valign="center" backgroundColor="#555555" foregroundColor="#ffffff" cornerRadius="8" zPosition="11"/>
+					<widget name="ov_hint0" position="0,0" size="100,32" font="Regular;22" foregroundColor="#cccccc" valign="center" transparent="1" noWrap="1" zPosition="11"/>
+					<widget name="ov_cap1" position="0,0" size="44,16" font="Bold;18" halign="center" valign="center" backgroundColor="#555555" foregroundColor="#ffffff" cornerRadius="8" zPosition="11"/>
+					<widget name="ov_hint1" position="0,0" size="100,32" font="Regular;22" foregroundColor="#cccccc" valign="center" transparent="1" noWrap="1" zPosition="11"/>
+					<widget name="ov_cap2" position="0,0" size="44,16" font="Bold;18" halign="center" valign="center" backgroundColor="#555555" foregroundColor="#ffffff" cornerRadius="8" zPosition="11"/>
+					<widget name="ov_hint2" position="0,0" size="100,32" font="Regular;22" foregroundColor="#cccccc" valign="center" transparent="1" noWrap="1" zPosition="11"/>
+					<widget name="ov_cap3" position="0,0" size="44,16" font="Bold;18" halign="center" valign="center" backgroundColor="#555555" foregroundColor="#ffffff" cornerRadius="8" zPosition="11"/>
+					<widget name="ov_hint3" position="0,0" size="100,32" font="Regular;22" foregroundColor="#cccccc" valign="center" transparent="1" noWrap="1" zPosition="11"/>
+					<widget name="ov_cap4" position="0,0" size="44,16" font="Bold;18" halign="center" valign="center" backgroundColor="#555555" foregroundColor="#ffffff" cornerRadius="8" zPosition="11"/>
+					<widget name="ov_hint4" position="0,0" size="100,32" font="Regular;22" foregroundColor="#cccccc" valign="center" transparent="1" noWrap="1" zPosition="11"/>
 					<widget name="backdrop" position="0,0" size="e,e" alphatest="blend" zPosition="-3" scaleFlags="moveRightTop"/>
 					<widget name="title_logo" position="60,140" size="924,80" alphatest="blend"/>
 					<widget name="title" position="60,130" size="924,80" alphatest="blend" font="Bold;70" transparent="1" noWrap="1"/>
@@ -113,6 +149,33 @@ class E2EmbyLibrary(NotificationalScreen):
 			self.mask_alpha = self.mask_alpha.convert("L")
 		self.list_data = []
 		self.available_widgets = []
+		# sort/filter state per grid mode, kept for as long as the screen lives
+		self.views = {}
+		self.filter_values = {}
+		self.filter_loading = False
+		self["count_txt"] = Label()
+		self["empty_txt"] = Label()
+		self["sort_bg"] = Label()
+		self["sort_cap"] = Label()
+		self["sort_icon"] = Pixmap()
+		self["sort_txt"] = Label()
+		self["sort_arrow"] = Pixmap()
+		self["filter_bg"] = Label()
+		self["filter_cap"] = Label()
+		self["filter_icon"] = Pixmap()
+		self["filter_txt"] = Label()
+		self["reset_bg"] = Label()
+		self["reset_cap"] = Label()
+		self["reset_icon"] = Pixmap()
+		# compact chips that unfold to show their value (see EmbyToolbarChips)
+		self.chip_sort = EmbyChip(self, "sort", has_arrow=True, always_expanded=True)
+		self.chip_filter = EmbyChip(self, "filter")
+		self.chip_reset = EmbyChip(self, "reset", has_text=False)
+		self.chip_bar = EmbyChipBar([self.chip_sort, self.chip_filter, self.chip_reset])
+		self.chip_pixmaps = {}
+		self.overlay = EmbyOptionsOverlay(self)  # sort/filter card expanding out of its chip
+		self.onClose.append(self.chip_bar.stop)
+		self.onClose.append(self.overlay.stop)
 		self["header"] = EmbyLibraryHeaderButtons(self)
 		self["charbar"] = EmbyLibraryCharacterBar()
 		self["list"] = EmbyGridList()
@@ -183,6 +246,14 @@ class E2EmbyLibrary(NotificationalScreen):
 			"ok": self.processItem,
 		}, -1)
 
+		# colour keys: yellow = sort, blue = filter, green = reset (all only act while a grid is shown)
+		self["sortfilter_actions"] = ActionMap(["E2EmbyActions",],
+											   {
+			"yellow": self.keyYellow,  # KEY_YELLOW
+			"blue": self.keyBlue,  # KEY_BLUE
+			"save": self.keyGreen,  # KEY_GREEN
+		}, -1)
+
 		self["nav_actions"] = ActionMap(["NavigationActions", "MenuActions"],
 										{
 			"up": self.up,
@@ -195,6 +266,9 @@ class E2EmbyLibrary(NotificationalScreen):
 		}, -2)
 
 	def __closeScreen(self):
+		if self.overlay.isOpen():
+			self.overlay.cancel()
+			return
 		self.close(self.exitResult)
 
 	def __onShown(self):
@@ -224,6 +298,13 @@ class E2EmbyLibrary(NotificationalScreen):
 		self.top_pos = self["list_watching_header"].instance.position().y()
 		for item in self.lists:
 			self.lists[item].visible(False)
+		self.chip_pixmaps = loadChipPixmaps()
+		self["sort_icon"].setPixmap(self.chip_pixmaps["sort"])
+		self["filter_icon"].setPixmap(self.chip_pixmaps["filter"])
+		self["reset_icon"].setPixmap(self.chip_pixmaps["reset"])
+		self.chip_bar.setOrigin(self["sort_bg"].instance.position().x(), self["sort_bg"].instance.position().y())
+		self.setToolbarVisible(False)
+		self.overlay.layoutFinished()
 
 	def onSelectedIndexChanged(self, widget=None, item_id=None):
 		sel_widget = self.selected_widget if self.selected_widget != "header" else self.available_widgets[0]
@@ -246,12 +327,20 @@ class E2EmbyLibrary(NotificationalScreen):
 		threads.deferToThread(self.loadSelectedItemDetails, self[sel_widget].selectedItem, self[sel_widget])
 
 	def pageUp(self):
+		if self.overlay.isOpen():
+			self.overlay.pageUp()
+			return
 		self[self.selected_widget].instance.moveSelection(self[self.selected_widget].instance.prevPage)
 
 	def pageDown(self):
+		if self.overlay.isOpen():
+			self.overlay.pageDown()
+			return
 		self[self.selected_widget].instance.moveSelection(self[self.selected_widget].instance.nextPage)
 
 	def menu(self):
+		if self.overlay.isOpen():
+			return
 		if self.type == "boxsets":
 			return
 		if self.selected_widget == "charbar":
@@ -266,12 +355,15 @@ class E2EmbyLibrary(NotificationalScreen):
 		self[self.selected_widget].setFocused(True)
 
 	def left(self):
+		if self.overlay.isOpen():
+			self.overlay.left()
+			return
 		if self.selected_widget is None:
 			return
 
 		if self.selected_widget == "charbar" and self.mode in [MODE_LIST, MODE_FAVORITES, MODE_ALBUMS, MODE_ARTISTS, MODE_ARTIST_ALBUMS]:
 			return
-		if self.mode in [MODE_LIST, MODE_FAVORITES, MODE_ALBUMS, MODE_ARTISTS, MODE_ARTIST_ALBUMS] and self.selected_widget == "list" and self["list"].getIsAtFirstColumn():
+		if self.mode in [MODE_LIST, MODE_FAVORITES, MODE_ALBUMS, MODE_ARTISTS, MODE_ARTIST_ALBUMS] and self.selected_widget == "list" and self["list"].getIsAtFirstColumn() and self.charbarAvailable():
 			self.selected_widget = "charbar"
 			self["list"].toggleSelection(False)
 			self["charbar"].enableSelection(True)
@@ -286,6 +378,9 @@ class E2EmbyLibrary(NotificationalScreen):
 			self[self.selected_widget].instance.moveSelection(self[self.selected_widget].moveLeft)
 
 	def right(self):
+		if self.overlay.isOpen():
+			self.overlay.right()
+			return
 		if self.selected_widget is None:
 			return
 
@@ -305,6 +400,9 @@ class E2EmbyLibrary(NotificationalScreen):
 			self[self.selected_widget].instance.moveSelection(self[self.selected_widget].moveRight)
 
 	def up(self):
+		if self.overlay.isOpen():
+			self.overlay.up()
+			return
 		if self.selected_widget == "header":
 			return
 
@@ -345,6 +443,9 @@ class E2EmbyLibrary(NotificationalScreen):
 				self.onSelectedIndexChanged()
 
 	def down(self):
+		if self.overlay.isOpen():
+			self.overlay.down()
+			return
 		current_widget_index = self.available_widgets.index(self.selected_widget) if self.selected_widget in self.available_widgets else -1
 		if self.selected_widget == "header":
 			self[self.selected_widget].setFocused(False)
@@ -383,10 +484,15 @@ class E2EmbyLibrary(NotificationalScreen):
 	def toggleItemsSectionVisibility(self, visible):
 		if visible:
 			self["list"].show()
-			self["charbar"].show()
+			if self.charbarAvailable():
+				self["charbar"].show()
+			else:
+				self["charbar"].hide()
+			self.updateToolbar()
 		else:
 			self["list"].hide()
 			self["charbar"].hide()
+			self.setToolbarVisible(False)
 
 	def toggleSuggestionSectionVisibility(self, visible):
 		if visible:
@@ -435,6 +541,9 @@ class E2EmbyLibrary(NotificationalScreen):
 			self.onSelectedIndexChanged()
 
 	def processItem(self):
+		if self.overlay.isOpen():
+			self.overlay.ok()
+			return
 		if self.selected_widget == "header":
 			selected_item = self[self.selected_widget].getSelectedButton()
 			command = selected_item[2]
@@ -482,6 +591,8 @@ class E2EmbyLibrary(NotificationalScreen):
 			self["charbar"].enableSelection(False)
 		else:
 			selected_item = self[self.selected_widget].getCurrentItem()
+			if not selected_item:
+				return
 			item_type = selected_item.get("Type")
 			if item_type == "Audio":
 				showLoadingScreen(self.session)
@@ -510,6 +621,9 @@ class E2EmbyLibrary(NotificationalScreen):
 				self.selected_artist_id = selected_item.get("Id")
 				self.clearListWidget(MODE_ARTIST_ALBUMS)
 				self.mode = MODE_ARTIST_ALBUMS
+				self.views.pop(MODE_ARTIST_ALBUMS, None)  # every artist starts with the default order
+				self.updateCharbar()
+				self.updateToolbar()
 				self["list"].setIconSize(self.list_square_icon_size, self.list_square_icon_size)
 				threads.deferToThread(self.loadArtistAlbums)
 				return
@@ -545,72 +659,222 @@ class E2EmbyLibrary(NotificationalScreen):
 		self.last_item_id = None
 		self.onSelectedIndexChanged()
 
-	def loadItems(self):
-		items = EmbyApiClient.getItemsFromLibrary(self.library_id, self.type)
+	def viewArgs(self):
+		"""Sort/filter arguments for the loader of the current mode."""
+		view = self.getView()
+		sort_by, sort_order = view.sortParams()
+		always = ("IsFavorite",) if self.mode == MODE_FAVORITES else ()
+		return {"sort_by": sort_by, "sort_order": sort_order, "query": view.query(always)}
+
+	def fillGrid(self, items):
 		list = []
-		if items:
-			i = 0
-			for item in items:
-				played_perc = item.get("UserData", {}).get("PlayedPercentage", "0")
-				list.append((i, item, item.get('Name'), None, played_perc, True))
-				i += 1
-			self["list"].loadData(list)
+		for i, item in enumerate(items or []):
+			played_perc = item.get("UserData", {}).get("PlayedPercentage", "0")
+			list.append((i, item, item.get('Name'), None, played_perc, True))
+		self["list"].loadData(list)
 		self.list_data = list
 		self["charbar"].setList(list)
+		reactor.callFromThread(self.updateCount)  # show/hide of widgets belongs to the main thread
 		self.onSelectedIndexChanged()
+
+	def loadItems(self):
+		self.fillGrid(EmbyApiClient.getItemsFromLibrary(self.library_id, self.type, **self.viewArgs()))
 
 	def loadFavItems(self):
-		items = EmbyApiClient.getFavItemsFromLibrary(self.library_id, self.type)
-		list = []
-		if items:
-			i = 0
-			for item in items:
-				played_perc = item.get("UserData", {}).get("PlayedPercentage", "0")
-				list.append((i, item, item.get('Name'), None, played_perc, True))
-				i += 1
-			self["list"].loadData(list)
-		self.list_data = list
-		self["charbar"].setList(list)
-		self.onSelectedIndexChanged()
+		self.fillGrid(EmbyApiClient.getFavItemsFromLibrary(self.library_id, self.type, **self.viewArgs()))
 
 	def loadAlbums(self):
-		items = EmbyApiClient.getAlbumsForLibrary(self.library_id)
-		list = []
-		if items:
-			i = 0
-			for item in items:
-				list.append((i, item, item.get('Name'), None, "0", True))
-				i += 1
-			self["list"].loadData(list)
-		self.list_data = list
-		self["charbar"].setList(list)
-		self.onSelectedIndexChanged()
+		self.fillGrid(EmbyApiClient.getAlbumsForLibrary(self.library_id, **self.viewArgs()))
 
 	def loadArtists(self):
-		items = EmbyApiClient.getArtistsForLibrary(self.library_id)
-		list = []
-		if items:
-			i = 0
-			for item in items:
-				list.append((i, item, item.get('Name'), None, "0", True))
-				i += 1
-			self["list"].loadData(list)
-		self.list_data = list
-		self["charbar"].setList(list)
-		self.onSelectedIndexChanged()
+		self.fillGrid(EmbyApiClient.getArtistsForLibrary(self.library_id, **self.viewArgs()))
 
 	def loadArtistAlbums(self):
-		items = EmbyApiClient.getAlbumsForArtist(self.library_id, self.selected_artist_id)
-		list = []
-		if items:
-			i = 0
-			for item in items:
-				list.append((i, item, item.get('Name'), None, "0", True))
-				i += 1
-			self["list"].loadData(list)
-		self.list_data = list
-		self["charbar"].setList(list)
-		self.onSelectedIndexChanged()
+		self.fillGrid(EmbyApiClient.getAlbumsForArtist(self.library_id, self.selected_artist_id, **self.viewArgs()))
+
+	# ---- sorting & filtering of the grid views ----
+
+	def gridActive(self):
+		return self.is_init and self.mode != MODE_RECOMMENDATIONS
+
+	def viewKind(self, mode=None):
+		mode = self.mode if mode is None else mode
+		if mode in (MODE_ALBUMS, MODE_ARTIST_ALBUMS):
+			return KIND_ALBUMS
+		if mode == MODE_ARTISTS:
+			return KIND_ARTISTS
+		if self.type == "boxsets":
+			return KIND_BOXSETS
+		return KIND_SERIES if self.type == "tvshows" else KIND_MOVIES
+
+	def getView(self, mode=None):
+		mode = self.mode if mode is None else mode
+		view = self.views.get(mode)
+		if view is None:
+			kind = self.viewKind(mode)
+			view = EmbySortFilterState(kind, getDefaultSort(kind, mode == MODE_ARTIST_ALBUMS))
+			self.views[mode] = view
+		return view
+
+	def charbarAvailable(self):
+		# the A-Z jump bar only makes sense while the grid is ordered by name
+		return self.getView().sort_by == "SortName"
+
+	def updateCharbar(self):
+		if self.mode == MODE_RECOMMENDATIONS:
+			return
+		if self.charbarAvailable():
+			self["charbar"].show()
+		else:
+			self["charbar"].hide()
+			if self.selected_widget == "charbar":
+				self["charbar"].enableSelection(False)
+				self.selected_widget = "list"
+				self["list"].toggleSelection(True)
+
+	def setToolbarVisible(self, visible):
+		self.chip_bar.setShown(visible)
+		if visible:
+			self["count_txt"].show()
+		else:
+			self["count_txt"].hide()
+			self["empty_txt"].hide()
+
+	def updateToolbar(self):
+		if self.mode == MODE_RECOMMENDATIONS:
+			return
+		view = self.getView()
+		label = getSortLabel(view.kind, view.sort_by)
+		sort = self.chip_sort
+		sort.visible = True
+		sort.active = not view.isSortDefault()
+		sort.active_text = sort.peek_text = label
+		sort.arrow = None if view.sort_by == "Random" else view.sort_order
+		if sort.arrow:
+			self["sort_arrow"].setPixmap(self.chip_pixmaps[sort.arrow])
+		count = view.filterCount()
+		flt = self.chip_filter
+		flt.visible = True
+		flt.active = count > 0
+		flt.active_text = _("%d active") % count
+		flt.peek_text = f"{_('Filter')} · {count}" if count else _("Filter")
+		self.chip_reset.visible = not view.isDefault()
+		self.chip_bar.setShown(True)
+		self.chip_bar.refresh()
+		self.updateCount()
+		self["count_txt"].show()
+
+	def peekChip(self, chip, peek):
+		chip.peeking = peek
+		self.chip_bar.refresh()
+
+	def updateCount(self):
+		if self.mode == MODE_RECOMMENDATIONS:
+			return
+		count = len(self.list_data)
+		self["count_txt"].text = _("%d items") % count if count else ""
+		if count or not self.is_init:
+			self["empty_txt"].hide()
+		else:
+			self["empty_txt"].text = _("No items match the current filters") if self.getView().filterCount() else _("No items")
+			self["empty_txt"].show()
+
+	def reloadGrid(self):
+		loader = {
+			MODE_LIST: self.loadItems,
+			MODE_FAVORITES: self.loadFavItems,
+			MODE_ALBUMS: self.loadAlbums,
+			MODE_ARTISTS: self.loadArtists,
+			MODE_ARTIST_ALBUMS: self.loadArtistAlbums,
+		}.get(self.mode)
+		if loader:
+			self["count_txt"].text = _("Loading...")
+			self["empty_txt"].hide()
+			threads.deferToThread(loader)
+
+	def viewChanged(self):
+		self.updateCharbar()
+		self.updateToolbar()
+		self.reloadGrid()
+
+	def keyYellow(self):
+		if self.overlay.isOpen():
+			self.overlay.yellow()
+		else:
+			self.openSort()
+
+	def keyBlue(self):
+		if not self.overlay.isOpen():
+			self.openFilter()
+
+	def keyGreen(self):
+		if self.overlay.isOpen():
+			self.overlay.green()
+		else:
+			self.resetSortFilter()
+
+	def openSort(self):
+		if not self.gridActive():
+			return
+		self.peekChip(self.chip_sort, True)
+		self.overlay.openSort(self.getView(), (self.chip_sort.x, self.chip_sort.y), self.sortClosed)
+
+	def sortClosed(self, result=None):
+		self.peekChip(self.chip_sort, False)
+		if not result:
+			return
+		view = self.getView()
+		if (view.sort_by, view.sort_order) == tuple(result):
+			return
+		view.sort_by, view.sort_order = result
+		self.viewChanged()
+
+	def openFilter(self):
+		if not self.gridActive() or self.filter_loading or self.overlay.isOpen():
+			return
+		kind = self.viewKind()
+		if kind in self.filter_values:
+			self.showFilterDialog((kind, self.filter_values[kind]))
+			return
+		self.filter_loading = True
+		self.peekChip(self.chip_filter, True)
+		self["count_txt"].text = _("Loading...")
+		threads.deferToThread(self.fetchFilterValues, kind).addCallback(self.showFilterDialog)
+
+	def fetchFilterValues(self, kind):
+		include = {KIND_BOXSETS: "BoxSet", KIND_ALBUMS: "MusicAlbum", KIND_ARTISTS: "MusicAlbum"}.get(kind, "Movie,Series")
+		return kind, EmbyApiClient.getFilterValues(self.library_id, include) or {}
+
+	def showFilterDialog(self, result):
+		self.filter_loading = False
+		kind, values = result
+		if values:
+			self.filter_values[kind] = values
+		self.updateCount()
+		if not self.gridActive():
+			self.peekChip(self.chip_filter, False)
+			return
+		self.peekChip(self.chip_filter, True)
+		self.overlay.openFilter(self.getView(), values, self.mode == MODE_FAVORITES, (self.chip_filter.x, self.chip_filter.y), self.filterClosed)
+
+	def filterClosed(self, result=None):
+		self.peekChip(self.chip_filter, False)
+		if result is None:
+			return
+		view = self.getView()
+		if result == view.filters:
+			return
+		view.filters = result
+		self.viewChanged()
+
+	def resetSortFilter(self):
+		if not self.gridActive():
+			return
+		view = self.getView()
+		if view.isDefault():
+			return
+		view.reset()
+		self.viewChanged()
 
 	def loadMusicRow(self, widget_name, items):
 		list = []

@@ -1,7 +1,7 @@
 from os.path import join
 from PIL import Image
 from twisted.internet import threads
-from enigma import eSize, ePoint
+from enigma import eSize, ePoint, eTimer
 from Components.ActionMap import ActionMap
 from Components.Label import Label
 from Components.Pixmap import Pixmap
@@ -10,10 +10,11 @@ from Screens.Screen import Screen, ScreenSummary
 from .EmbyRestClient import EmbyApiClient
 from .EmbyInfoLine import EmbyInfoLine
 from .EmbyItemFunctionButtons import EmbyItemFunctionButtons
+from .EmbyItemInfoScreen import EmbyItemInfoScreen
 from .EmbyListController import EmbyListController
 from .EmbyNotification import NotificationalScreen
 from .EmbyThemeMusic import playThemeMusicForItem, stopThemeMusicIfOwner
-from .EmbyVersionPanel import EmbyVersionPanel
+from .EmbyVersionPanel import EmbyVersionPanel, EmbyActiveVersionCard
 from .Variables import plugin_dir
 from . import _
 
@@ -23,6 +24,9 @@ EXIT_RESULT_SERIES = 2
 EXIT_RESULT_BOXSET = 3
 EXIT_RESULT_EPISODE = 4
 EXIT_RESULT_SEASON = 5
+
+
+VERSION_EXPAND_STEPS = 6
 
 
 class EmbyItemViewBase(NotificationalScreen):
@@ -57,16 +61,27 @@ class EmbyItemViewBase(NotificationalScreen):
 		self["f_buttons"] = EmbyItemFunctionButtons(self)
 		self["f_buttons"].onPlayerExit.append(self.__onPlayerClosed)
 		self.lists = {}
+		self["active_version"] = EmbyActiveVersionCard()
 		self["version_panel_bg"] = Label("")
 		self["version_panel_bg"].hide()
 		self["version_panel_title"] = Label(_("Select Version"))
 		self["version_panel"] = EmbyVersionPanel(self)
 		self.lists["version_panel"] = EmbyListController(self["version_panel"], self["version_panel_title"])
 		self.versionPanelOpen = False
+		self.activeVersionVisible = False
+		self.expandTimer = eTimer()
+		self.expandTimer.callback.append(self.versionPanelExpandStep)
 		self["actions"] = ActionMap(["E2EmbyActions",],
 									{
 			"cancel": self.__closeScreen,  # KEY_RED / KEY_EXIT
 			"ok": self.processItem,
+		}, -1)
+		self["info_actions"] = ActionMap(["E2EmbyActions", "InfobarEPGActions"],
+										 {
+			"info": self.showItemInfo,
+			"epg": self.showItemInfo,
+			"InfoPressed": self.showItemInfo,
+			"EPGPressed": self.showItemInfo,
 		}, -1)
 		self["nav_actions"] = ActionMap(["NavigationActions",],
 										{
@@ -94,6 +109,7 @@ class EmbyItemViewBase(NotificationalScreen):
 		self.loadItemInfoFromServer(self.item_id)
 		self["infoline"].updateInfo(self.item)
 		self["f_buttons"].setItem(self.item)
+		self.updateActiveVersionCard()
 
 	def preLayoutFinished(self):
 		pass
@@ -132,6 +148,7 @@ class EmbyItemViewBase(NotificationalScreen):
 
 	def loadItemInUI(self, result):
 		self["f_buttons"].setItem(self.item)
+		self.updateActiveVersionCard()
 		self.loadItemDetails(self.item, self.backdrop)
 
 	def __onShown(self):
@@ -141,8 +158,16 @@ class EmbyItemViewBase(NotificationalScreen):
 		if self.versionPanelOpen:
 			self.confirmVersionSelection()
 			return
+		if self.selected_widget == "active_version":
+			self.openVersionPanel()
+			return
 		if self.selected_widget == "f_buttons":
 			self["f_buttons"].getSelectedButton()[3]()
+
+	def showItemInfo(self):
+		if self.versionPanelOpen:
+			return
+		self.session.open(EmbyItemInfoScreen, self.item, getattr(self, "backdrop", None))
 
 	def openVersionPanel(self):
 		if self.versionPanelOpen:
@@ -151,43 +176,103 @@ class EmbyItemViewBase(NotificationalScreen):
 		media_sources = self.item.get("MediaSources", [])
 		if len(media_sources) < 2:
 			return
+		# the card expands in place: one rounded container grows out of it and
+		# the version rows slide open right beneath it, the card acting as header
+		card = self["active_version"]
+		card.setExpanded(True)
+		self["f_buttons"].instance.hide()
+		self["version_panel"].panelWidth = card.instance.size().width()
 		self["version_panel"].loadVersions(media_sources, self["f_buttons"].selectedMediaSourceId)
 		self.versionPanelOpen = True
-		if "version_panel" not in self.availableWidgets:
-			self.availableWidgets.append("version_panel")
-		self.onLayoutFinishedLast()
-		self.fitVersionPanelBackground()
-		self["version_panel_bg"].show()
+		self.startVersionPanelExpand()
 
-	def fitVersionPanelBackground(self):
-		pad = 5
-		title_pos = self["version_panel_title"].instance.position()
-		title_size = self["version_panel_title"].instance.size()
-		list_pos = self["version_panel"].instance.position()
+	def startVersionPanelExpand(self):
+		pad = 8
+		card_pos = self["active_version"].instance.position()
+		card_size = self["active_version"].instance.size()
 		list_size = self["version_panel"].instance.size()
-		bg_x = min(title_pos.x(), list_pos.x()) - pad
-		bg_y = title_pos.y() - pad
-		bg_right = max(title_pos.x() + title_size.width(), list_pos.x() + list_size.width())
-		bg_bottom = list_pos.y() + list_size.height()
-		self["version_panel_bg"].instance.move(ePoint(bg_x, bg_y))
-		self["version_panel_bg"].instance.resize(eSize(bg_right - bg_x + pad, bg_bottom - bg_y + pad))
+		self.expandX = card_pos.x() - pad
+		self.expandY = card_pos.y() - pad
+		self.expandWidth = card_size.width() + 2 * pad
+		self.expandStartHeight = card_size.height() + 2 * pad
+		self.expandEndHeight = self.expandStartHeight + list_size.height() + 4
+		self.expandStep = 0
+		self["version_panel"].instance.move(ePoint(card_pos.x(), card_pos.y() + card_size.height() + pad))
+		self["version_panel"].instance.hide()
+		self["version_panel_bg"].instance.move(ePoint(self.expandX, self.expandY))
+		self["version_panel_bg"].instance.resize(eSize(self.expandWidth, self.expandStartHeight))
+		self["version_panel_bg"].show()
+		self.expandTimer.start(25, True)
+
+	def versionPanelExpandStep(self):
+		if not self.versionPanelOpen:
+			return
+		self.expandStep += 1
+		steps = VERSION_EXPAND_STEPS
+		ratio = self.expandStep / float(steps)
+		ratio = 1 - (1 - ratio) * (1 - ratio)  # ease out
+		height = int(self.expandStartHeight + (self.expandEndHeight - self.expandStartHeight) * ratio)
+		self["version_panel_bg"].instance.resize(eSize(self.expandWidth, height))
+		if self.expandStep < steps:
+			self.expandTimer.start(25, True)
+		else:
+			self["version_panel"].instance.show()
+
+	def updateActiveVersionCard(self, keepFocus=False):
+		sources = self.item.get("MediaSources", [])
+		active = None
+		if len(sources) > 1:
+			chosen_id = self["f_buttons"].selectedMediaSourceId
+			active = next((ms for ms in sources if ms.get("Id") == chosen_id), sources[0])
+		self.activeVersionVisible = active is not None
+		self["active_version"].setVersion(active)
+		if not keepFocus:
+			self["active_version"].setFocused(False)
+		self.fitPlotToFreeSpace()
+
+	def fitPlotToFreeSpace(self):
+		# Let the description use all the room above the next element: above the
+		# version card when it is shown, otherwise down to the buttons bar.
+		card = self["active_version"].instance
+		if not card or not self["plot"].instance or not self["f_buttons"].instance:
+			return
+		plot_pos = self["plot"].instance.position()
+		plot_size = self["plot"].instance.size()
+		if self.activeVersionVisible:
+			limit = card.position().y() - 15
+			height = max(40, limit - plot_pos.y())
+		else:
+			limit = self["f_buttons"].instance.position().y() - 20
+			height = max(plot_size.height(), limit - plot_pos.y())
+		self["plot"].instance.resize(eSize(plot_size.width(), height))
+
+	def focusActiveVersionCard(self, focus):
+		self["active_version"].setFocused(focus)
+		if focus:
+			self.selected_widget = "active_version"
+			self["f_buttons"].enableSelection(False)
+		else:
+			self.selected_widget = "f_buttons"
+			self["f_buttons"].enableSelection(True)
+			self["f_buttons"].focusButton(self["f_buttons"].playButtonIndex)
 
 	def confirmVersionSelection(self):
 		chosen_source = self["version_panel"].getSelectedMediaSource()
 		self.closeVersionPanel()
 		if chosen_source:
 			self["f_buttons"].selectedMediaSourceId = chosen_source.get("Id")
+			self.updateActiveVersionCard(keepFocus=True)
 			self.updateChaptersForMediaSource(chosen_source)
 
 	def closeVersionPanel(self):
 		self.versionPanelOpen = False
-		if "version_panel" in self.availableWidgets:
-			self.availableWidgets.remove("version_panel")
-		self.onLayoutFinishedLast()
+		self.expandTimer.stop()
+		self["active_version"].setExpanded(False)
+		self["version_panel"].instance.hide()
 		self["version_panel_bg"].hide()
-		self.selected_widget = "f_buttons"
-		self["f_buttons"].enableSelection(True)
-		self["f_buttons"].focusButton(self["f_buttons"].playButtonIndex)
+		self["f_buttons"].instance.show()
+		# the dropdown was opened from the card, so hand focus back to it
+		self.focusActiveVersionCard(self.activeVersionVisible)
 
 	def updateChaptersForMediaSource(self, media_source):
 		pass
@@ -195,6 +280,11 @@ class EmbyItemViewBase(NotificationalScreen):
 	def up(self):
 		if self.versionPanelOpen:
 			self["version_panel"].moveUp()
+			return
+		if self.selected_widget == "active_version":
+			return
+		if self.selected_widget == "f_buttons" and self.activeVersionVisible:
+			self.focusActiveVersionCard(True)
 			return
 		keys = list(self.lists.keys())
 		keys = [key for key in keys if key in self.availableWidgets]
@@ -230,6 +320,9 @@ class EmbyItemViewBase(NotificationalScreen):
 		if self.versionPanelOpen:
 			self["version_panel"].moveDown()
 			return
+		if self.selected_widget == "active_version":
+			self.focusActiveVersionCard(False)
+			return
 		keys = list(self.lists.keys())
 		keys = [key for key in keys if key in self.availableWidgets]
 		if self.selected_widget == "f_buttons":
@@ -263,7 +356,7 @@ class EmbyItemViewBase(NotificationalScreen):
 				selEnabled = False
 
 	def left(self):
-		if self.versionPanelOpen:
+		if self.versionPanelOpen or self.selected_widget == "active_version":
 			return
 		if self.selected_widget == "f_buttons":
 			self["f_buttons"].movePrevious()
@@ -271,7 +364,7 @@ class EmbyItemViewBase(NotificationalScreen):
 			self[self.selected_widget].instance.moveSelection(self[self.selected_widget].moveLeft)
 
 	def right(self):
-		if self.versionPanelOpen:
+		if self.versionPanelOpen or self.selected_widget == "active_version":
 			return
 		if self.selected_widget == "f_buttons":
 			self["f_buttons"].moveNext()

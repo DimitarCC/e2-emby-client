@@ -3,7 +3,13 @@
     "allow": [
       "Bash(python -m py_compile EmbyList.py EmbyGridList.py EmbyVersionPanel.py EmbySeasonsBar.py)",
       "Bash(python -m py_compile EmbyList.py)",
-      "Bash(python -m py_compile EmbyGridList.py EmbyVersionPanel.py EmbySeasonsBar.py)"
+      "Bash(python -m py_compile EmbyGridList.py EmbyVersionPanel.py EmbySeasonsBar.py)",
+      "Bash(python -m py_compile EmbyVersionPanel.py)",
+      "Bash(python -m py_compile EmbyVersionPanel.py EmbyItemFunctionButtons.py EmbyItemViewBase.py)",
+      "Bash(python -m py_compile EmbyItemFunctionButtons.py)",
+      "Bash(python -m py_compile EmbyItemViewBase.py EmbyVersionPanel.py EmbyItemFunctionButtons.py EmbyMovieItemView.py EmbyEpisodeItemView.py)",
+      "Bash(python -m py_compile EmbyItemViewBase.py EmbyVersionPanel.py EmbyItemFunctionButtons.py EmbyMovieItemView.py)",
+      "Bash(python -m py_compile EmbyEpisodeItemView.py)"
     ]
   }
 }

@@ -558,13 +558,13 @@ class EmbyRestClient():
 			ShowEmbyTimeoutNotification()
 		return items
 
-	def getItemsFromLibrary(self, library_id, library_type=None):
+	def getItemsFromLibrary(self, library_id, library_type=None, sort_by="SortName", sort_order="Ascending", query=""):
 		shouldShowBoxsets = self.userSettings.get(f"{library_id}-1-videos-groupItemsIntoCollections", "false") == "true"
 		items = []
 		headers = self.constructHeaders()
-		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=Movie,Series&ParentId={library_id}&GroupItemsIntoCollections={'true' if shouldShowBoxsets else 'false'}&Fields=SortName,PremiereDate,DateCreated"
+		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&SortBy={sort_by}&SortOrder={sort_order}&IncludeItemTypes=Movie,Series&ParentId={library_id}&GroupItemsIntoCollections={'true' if shouldShowBoxsets else 'false'}&Fields=SortName,PremiereDate,DateCreated{query}"
 		if library_type and library_type == "boxsets":
-			url = f"{self.server_root}/emby/Users/{self.user_id}/Items?SortBy=SortName&SortOrder=Ascending&ParentId={library_id}"
+			url = f"{self.server_root}/emby/Users/{self.user_id}/Items?SortBy={sort_by}&SortOrder={sort_order}&ParentId={library_id}{query}"
 		has_timeout_or_error = True
 		for attempt in range(config.plugins.e2embyclient.conretries.value):
 			try:
@@ -587,13 +587,13 @@ class EmbyRestClient():
 			ShowEmbyTimeoutNotification()
 		return items  # sorted_items
 
-	def getFavItemsFromLibrary(self, library_id, library_type=None):
+	def getFavItemsFromLibrary(self, library_id, library_type=None, sort_by="SortName", sort_order="Ascending", query="&Filters=IsFavorite"):
 		shouldShowBoxsets = self.userSettings.get(f"{library_id}-1-videos-groupItemsIntoCollections", "false") == "true"
 		items = []
 		headers = self.constructHeaders()
-		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=Movie,Series&ParentId={library_id}&GroupItemsIntoCollections={'true' if shouldShowBoxsets else 'false'}&Fields=SortName,PremiereDate,DateCreated&Filters=IsFavorite"
+		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&SortBy={sort_by}&SortOrder={sort_order}&IncludeItemTypes=Movie,Series&ParentId={library_id}&GroupItemsIntoCollections={'true' if shouldShowBoxsets else 'false'}&Fields=SortName,PremiereDate,DateCreated{query}"
 		if library_type and library_type == "boxsets":
-			url = f"{self.server_root}/emby/Users/{self.user_id}/Items?SortBy=SortName&SortOrder=Ascending&ParentId={library_id}&Filters=IsFavorite"
+			url = f"{self.server_root}/emby/Users/{self.user_id}/Items?SortBy={sort_by}&SortOrder={sort_order}&ParentId={library_id}{query}"
 		has_timeout_or_error = True
 		for attempt in range(config.plugins.e2embyclient.conretries.value):
 			try:
@@ -616,10 +616,10 @@ class EmbyRestClient():
 			ShowEmbyTimeoutNotification()
 		return items  # sorted_items
 
-	def getAlbumsForLibrary(self, library_id):
+	def getAlbumsForLibrary(self, library_id, sort_by="SortName", sort_order="Ascending", query=""):
 		items = []
 		headers = self.constructHeaders()
-		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&IncludeItemTypes=MusicAlbum&SortBy=SortName&SortOrder=Ascending&ParentId={library_id}&Fields=SortName,PremiereDate,DateCreated"
+		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&IncludeItemTypes=MusicAlbum&SortBy={sort_by}&SortOrder={sort_order}&ParentId={library_id}&Fields=SortName,PremiereDate,DateCreated{query}"
 		has_timeout_or_error = True
 		for attempt in range(config.plugins.e2embyclient.conretries.value):
 			try:
@@ -639,10 +639,10 @@ class EmbyRestClient():
 			ShowEmbyTimeoutNotification()
 		return items
 
-	def getArtistsForLibrary(self, library_id):
+	def getArtistsForLibrary(self, library_id, sort_by="SortName", sort_order="Ascending", query=""):
 		items = []
 		headers = self.constructHeaders()
-		url = f"{self.server_root}/emby/Artists/AlbumArtists?UserId={self.user_id}&ParentId={library_id}&SortBy=SortName&SortOrder=Ascending&Fields=SortName"
+		url = f"{self.server_root}/emby/Artists/AlbumArtists?UserId={self.user_id}&ParentId={library_id}&SortBy={sort_by}&SortOrder={sort_order}&Fields=SortName{query}"
 		has_timeout_or_error = True
 		for attempt in range(config.plugins.e2embyclient.conretries.value):
 			try:
@@ -662,10 +662,10 @@ class EmbyRestClient():
 			ShowEmbyTimeoutNotification()
 		return items
 
-	def getAlbumsForArtist(self, library_id, artist_id):
+	def getAlbumsForArtist(self, library_id, artist_id, sort_by="PremiereDate", sort_order="Descending", query=""):
 		items = []
 		headers = self.constructHeaders()
-		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&IncludeItemTypes=MusicAlbum&ArtistIds={artist_id}&ParentId={library_id}&SortBy=PremiereDate&SortOrder=Descending&Fields=SortName,PremiereDate,DateCreated"
+		url = f"{self.server_root}/emby/Users/{self.user_id}/Items?Recursive=true&IncludeItemTypes=MusicAlbum&ArtistIds={artist_id}&ParentId={library_id}&SortBy={sort_by}&SortOrder={sort_order}&Fields=SortName,PremiereDate,DateCreated{query}"
 		has_timeout_or_error = True
 		for attempt in range(config.plugins.e2embyclient.conretries.value):
 			try:
@@ -684,6 +684,25 @@ class EmbyRestClient():
 		if has_timeout_or_error:
 			ShowEmbyTimeoutNotification()
 		return items
+
+	def getFilterValues(self, library_id, include_types):
+		"""Genres/Tags/OfficialRatings/Years available in a library, used to build the filter dialog."""
+		values = {}
+		headers = self.constructHeaders()
+		url = f"{self.server_root}/emby/Items/Filters?UserId={self.user_id}&ParentId={library_id}&IncludeItemTypes={include_types}&Recursive=true"
+		for attempt in range(config.plugins.e2embyclient.conretries.value):
+			try:
+				response = get(url, headers=headers, timeout=(config.plugins.e2embyclient.con_timeout.value, config.plugins.e2embyclient.read_con_timeout.value))
+				if response.status_code == 200:
+					values = loads(response.content)
+				break
+			except TimeoutError:
+				pass
+			except ReadTimeout:
+				pass
+			except:
+				break
+		return values
 
 	def getTracksForAlbum(self, album_id):
 		items = []

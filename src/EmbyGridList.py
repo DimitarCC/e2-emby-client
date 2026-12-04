@@ -184,6 +184,7 @@ class EmbyGridList(GUIComponent):
 		self.instance.setOrientation(self.orientation)
 		self.l.setOrientation(self.orientation)
 		res = GUIComponent.applySkin(self, desktop, parent)
+		self.instance.setSelectionZoom(115)
 		self.__recalcItemMetrics()
 		return res
 

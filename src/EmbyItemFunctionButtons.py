@@ -7,6 +7,7 @@ from Components.GUIComponent import GUIComponent
 from Components.Label import Label
 from Components.MultiContent import MultiContentEntryPixmapAlphaBlend, MultiContentEntryText, MultiContentEntryRectangle
 from Screens.InfoBar import InfoBar
+from Tools.Directories import resolveFilename, SCOPE_GUISKIN
 from Tools.LoadPixmap import LoadPixmap
 from Tools.BoundFunction import boundFunction
 
@@ -124,6 +125,8 @@ class EmbyItemFunctionButtons(GUIComponent):
 		self.tvIcon = LoadPixmap("%s/tv.png" % plugin_dir)
 		self.versionsIcon = LoadPixmap("%s/videoversions.png" % plugin_dir)
 		self.infoIcon = LoadPixmap("%s/notify_info.png" % plugin_dir)
+		# the active skin's INFO key icon, used for the Info button
+		self.infoKeyIcon = LoadPixmap(resolveFilename(SCOPE_GUISKIN, "buttons/key_info.png")) or self.infoIcon
 		self.selectedMediaSourceId = None
 		self.playButtonIndex = 0
 		self.font = gFont("Regular", 22)
@@ -222,6 +225,9 @@ class EmbyItemFunctionButtons(GUIComponent):
 		# track-list widget) - so delegate, same pattern as openVersionsPanel().
 		self.screen.playAlbumFromTrack(0)
 
+	def openItemInfo(self):
+		self.screen.showItemInfo()
+
 	def openVersionsPanel(self):
 		self.screen.openVersionPanel()
 
@@ -275,14 +281,11 @@ class EmbyItemFunctionButtons(GUIComponent):
 		trailers = item.get("RemoteTrailers", [])
 		played = item.get("UserData", {}).get("Played", False)
 		isFavorite = item.get("UserData", {}).get("IsFavorite", False)
-		hasMultipleVersions = len(item.get("MediaSources", [])) > 1
 		self.playButtonIndex = 0
 		if type == "MusicAlbum":
 			self.playButtonIndex = len(self.buttons)
 			self.buttons.append((len(self.buttons), self.playIcon, _("Play album"), self.playAlbum))
 		elif type != "Series" and type != "BoxSet":
-			if hasMultipleVersions:
-				self.buttons.append((len(self.buttons), self.versionsIcon, _("Versions"), self.openVersionsPanel))
 			self.playButtonIndex = len(self.buttons)
 			if position_ticks:
 				self.buttons.append((len(self.buttons), self.resumeIcon, _("Resume") + " (" + convert_ticks_to_time(position_ticks, is_chapters=True) + ")", self.resumePlay))
@@ -300,6 +303,7 @@ class EmbyItemFunctionButtons(GUIComponent):
 		self.buttons.append((len(self.buttons), self.favoriteIcon if isFavorite else self.notFavoriteIcon, _("Favorite"), self.toggleFavorite))
 		if type == "Episode":
 			self.buttons.append((len(self.buttons), self.tvIcon, _("Go to series"), self.gotoSeries))
+		self.buttons.append((len(self.buttons), self.infoKeyIcon, _("Info"), self.openItemInfo))
 		if is_new_item:
 			self.focusButton(self.playButtonIndex)
 		else:
@@ -365,6 +369,14 @@ class EmbyItemFunctionButtons(GUIComponent):
 			pixd_size = icon.size()
 			pixd_width = pixd_size.width()
 			pixd_height = pixd_size.height()
+			if icon is self.infoKeyIcon and self.playIcon and pixd_width and pixd_height:
+				# skins ship the INFO key icon small and wide (about 35x25): fit it
+				# into the box of the other button icons keeping its aspect ratio,
+				# limited by whichever side is the tighter one
+				box = self.playIcon.size()
+				scale = min(box.width() / float(pixd_width), box.height() / float(pixd_height))
+				pixd_width = max(1, int(round(pixd_width * scale)))
+				pixd_height = max(1, int(round(pixd_height * scale)))
 
 		back_color = backColorSelected if selected else backColor
 		border_color = 0x404040 if not selected else backColorSelected

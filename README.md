@@ -9,6 +9,7 @@ A native [Emby](https://emby.media/) client plugin for Enigma2 set-top boxes. Br
 ## Features
 
 - **Library browsing** — grid-based library screens for movies, series, box sets and episodes, with an alphabet/character jump bar for fast navigation.
+- **Sort & filter** — in every grid view press **YELLOW** to sort (name, date added, rating, release date, ... ascending/descending) and **BLUE** to filter (status, features, quality, genres, ratings, tags, years); **GREEN** resets both. The toolbar above the grid shows the active sort/filters.
 - **Rich detail views** — dedicated info screens for movies, series, seasons and episodes (cast, plot, ratings, genres, media info, etc.).
 - **Playback**
   - Resume, play from start, and play trailers.
