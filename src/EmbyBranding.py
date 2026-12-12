@@ -13,5 +13,3 @@ def applyServerBranding(screen):
 	else:
 		screen["logo_jellyfin"].hide()
 		screen["logo_emby"].show()
-
-
