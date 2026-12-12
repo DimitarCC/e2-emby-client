@@ -28,12 +28,14 @@ class EmbyChip:
 	Collapsed it is IDLE_W wide. It unfolds while it carries a non-default value (active) or while
 	its popup is open (peeking)."""
 
-	def __init__(self, screen, prefix, has_text=True, has_arrow=False, always_expanded=False):
+	def __init__(self, screen, prefix, has_text=True, has_arrow=False, always_expanded=False, has_icon=True):
 		self.screen = screen
 		self.prefix = prefix
 		self.has_text = has_text
 		self.has_arrow = has_arrow
 		self.always_expanded = always_expanded  # show the value even while it is the default
+		self.has_icon = has_icon
+		self.text_x = TEXT_X if has_icon else 46
 		self.visible = False
 		self.active = False
 		self.peeking = False
@@ -58,7 +60,7 @@ class EmbyChip:
 		text = self.peek_text if self.peeking else self.active_text
 		if not self.has_text or not self.expanded() or not text:
 			return IDLE_W
-		return TEXT_X + textWidth(text) + (ARROW + 6 if self.arrow else 0) + PAD
+		return self.text_x + textWidth(text) + (ARROW + 6 if self.arrow else 0) + PAD
 
 	def applyColor(self):
 		try:
@@ -78,29 +80,31 @@ class EmbyChip:
 		self.y = y
 		w = self.cur_w
 		show = shown and w > 0
-		parts = ["bg", "cap", "icon"] + (["txt"] if self.has_text else []) + (["arrow"] if self.has_arrow else [])
+		parts = ["bg", "cap"] + (["icon"] if self.has_icon else []) + (["txt"] if self.has_text else []) + (["arrow"] if self.has_arrow else [])
 		if not show:
 			for name in parts:
 				self._toggle(name, False)
 			return
-		bg, cap, icon = self.widget("bg"), self.widget("cap"), self.widget("icon")
+		bg, cap = self.widget("bg"), self.widget("cap")
 		bg.instance.move(ePoint(x, y))
 		bg.instance.resize(eSize(w, CHIP_H))
 		cap.instance.move(ePoint(x + 10, y + 11))
 		cap.instance.resize(eSize(28, 12))
-		icon.instance.move(ePoint(x + 46, y + 4))
-		icon.instance.resize(eSize(26, 26))
-		for name in ("bg", "cap", "icon"):
+		if self.has_icon:
+			icon = self.widget("icon")
+			icon.instance.move(ePoint(x + 46, y + 4))
+			icon.instance.resize(eSize(26, 26))
+		for name in ("bg", "cap") + (("icon",) if self.has_icon else ()):
 			self._toggle(name, w >= IDLE_W // 2)
 		if self.has_text:
 			text = self.peek_text if self.peeking else self.active_text
 			txt = self.widget("txt")
-			room = w - TEXT_X - (ARROW + 6 if self.arrow else 0)
+			room = w - self.text_x - (ARROW + 6 if self.arrow else 0)
 			if text and self.expanded() and room > 8:
 				if self.shown_text != text:
 					txt.text = text
 					self.shown_text = text
-				txt.instance.move(ePoint(x + TEXT_X, y))
+				txt.instance.move(ePoint(x + self.text_x, y))
 				txt.instance.resize(eSize(room, CHIP_H))
 				txt.show()
 			else:
@@ -108,7 +112,7 @@ class EmbyChip:
 		if self.has_arrow:
 			arrow = self.widget("arrow")
 			if self.arrow and w >= self.targetWidth() and w > IDLE_W:
-				arrow.instance.move(ePoint(x + TEXT_X + textWidth(self.peek_text if self.peeking else self.active_text) + 6, y + 7))
+				arrow.instance.move(ePoint(x + self.text_x + textWidth(self.peek_text if self.peeking else self.active_text) + 6, y + 7))
 				arrow.instance.resize(eSize(ARROW, ARROW))
 				arrow.show()
 			else:

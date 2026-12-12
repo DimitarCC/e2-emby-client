@@ -65,7 +65,7 @@ class E2EmbyLibrary(NotificationalScreen):
 					<widget name="filter_txt" position="168,e-62" size="100,34" font="Regular;22" valign="center" transparent="1" noWrap="1" zPosition="4"/>
 					<widget name="reset_bg" position="90,e-62" size="84,34" backgroundColor="#001e1e1e" cornerRadius="17" widgetBorderWidth="1" widgetBorderColor="#555555" zPosition="3"/>
 					<widget name="reset_cap" position="100,e-51" size="28,12" backgroundColor="#32772b" cornerRadius="6" zPosition="4"/>
-					<widget name="reset_icon" position="136,e-58" size="26,26" scale="1" alphatest="blend" zPosition="4"/>
+					<widget name="reset_txt" position="136,e-62" size="100,34" font="Regular;22" valign="center" transparent="1" noWrap="1" zPosition="4"/>
 					<widget name="empty_txt" position="90,420" size="e-110,120" font="Regular;32" halign="center" valign="center" foregroundColor="#888888" transparent="1" zPosition="5"/>
 					<widget name="ov_bg" position="0,0" size="100,100" backgroundColor="#00141414" cornerRadius="14" widgetBorderWidth="1" widgetBorderColor="#555555" zPosition="10"/>
 					<widget name="ov_icon" position="0,0" size="32,32" scale="1" alphatest="blend" zPosition="11"/>
@@ -166,11 +166,11 @@ class E2EmbyLibrary(NotificationalScreen):
 		self["filter_txt"] = Label()
 		self["reset_bg"] = Label()
 		self["reset_cap"] = Label()
-		self["reset_icon"] = Pixmap()
+		self["reset_txt"] = Label()
 		# compact chips that unfold to show their value (see EmbyToolbarChips)
 		self.chip_sort = EmbyChip(self, "sort", has_arrow=True, always_expanded=True)
 		self.chip_filter = EmbyChip(self, "filter")
-		self.chip_reset = EmbyChip(self, "reset", has_text=False)
+		self.chip_reset = EmbyChip(self, "reset", always_expanded=True, has_icon=False)
 		self.chip_bar = EmbyChipBar([self.chip_sort, self.chip_filter, self.chip_reset])
 		self.chip_pixmaps = {}
 		self.overlay = EmbyOptionsOverlay(self)  # sort/filter card expanding out of its chip
@@ -301,7 +301,6 @@ class E2EmbyLibrary(NotificationalScreen):
 		self.chip_pixmaps = loadChipPixmaps()
 		self["sort_icon"].setPixmap(self.chip_pixmaps["sort"])
 		self["filter_icon"].setPixmap(self.chip_pixmaps["filter"])
-		self["reset_icon"].setPixmap(self.chip_pixmaps["reset"])
 		self.chip_bar.setOrigin(self["sort_bg"].instance.position().x(), self["sort_bg"].instance.position().y())
 		self.setToolbarVisible(False)
 		self.overlay.layoutFinished()
@@ -759,6 +758,7 @@ class E2EmbyLibrary(NotificationalScreen):
 		flt.active_text = _("%d active") % count
 		flt.peek_text = f"{_('Filter')} · {count}" if count else _("Filter")
 		self.chip_reset.visible = not view.isDefault()
+		self.chip_reset.active_text = self.chip_reset.peek_text = _("Reset")
 		self.chip_bar.setShown(True)
 		self.chip_bar.refresh()
 		self.updateCount()

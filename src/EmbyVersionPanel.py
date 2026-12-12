@@ -2,9 +2,13 @@ from enigma import eListbox, eListboxPythonMultiContent, eSize, gFont, RT_VALIGN
 from skin import parseFont
 
 from Components.GUIComponent import GUIComponent
-from Components.MultiContent import MultiContentEntryText, MultiContentEntryRectangle
+from Components.MultiContent import MultiContentEntryText, MultiContentEntryRectangle, MultiContentEntryPixmapAlphaBlend
+from Tools.LoadPixmap import LoadPixmap
+
+from os.path import join
 
 from . import _
+from .Variables import plugin_dir
 
 
 ACTIVE_COLOR = 0xd4a82a
@@ -127,6 +131,8 @@ class EmbyVersionPanel(GUIComponent):
 		self.tagText = _("ACTIVE")
 		self.selectedMediaSourceId = None
 		self.rowHeight = 72
+		self.compact = False  # single line: icon, name, then the chips on the right
+		self.versionIcon = None
 		self.maxHeight = 0
 		self.panelWidth = 0
 		self.font = gFont("Regular", 24)
@@ -238,6 +244,33 @@ class EmbyVersionPanel(GUIComponent):
 				text=tag_text, color=0x1a1a1a, color_sel=0x1a1a1a))
 			right_edge = tag_x - 16
 
+		if self.compact:
+			if self.versionIcon is None:
+				self.versionIcon = LoadPixmap(join(plugin_dir, "version.png"))
+			res.append(MultiContentEntryPixmapAlphaBlend(pos=(left_x, (h - 26) // 2), size=(26, 26), png=self.versionIcon))
+			chips = getVideoChips(media_source)
+			chip_h = 28
+			chip_y = (h - chip_h) // 2
+			widths = [len(text) * 12 + 20 for text, _color in chips]
+			chip_x = right_edge - (sum(widths) + 8 * max(0, len(widths) - 1))
+			name_x = left_x + 26 + 14
+			chip_x = max(chip_x, name_x + 120)
+			for (text, color), chip_w in zip(chips, widths):
+				res.append(MultiContentEntryRectangle(
+					pos=(chip_x, chip_y), size=(chip_w, chip_h), cornerRadius=6,
+					backgroundColor=color, backgroundColorSelected=color))
+				res.append(MultiContentEntryText(
+					pos=(chip_x, chip_y), size=(chip_w, chip_h), font=1,
+					flags=RT_HALIGN_CENTER | RT_BLEND | RT_VALIGN_CENTER,
+					text=text, color=0xffffff, color_sel=0xffffff))
+				chip_x += chip_w + 8
+			chips_start = chip_x - sum(widths) - 8 * len(widths)
+			res.append(MultiContentEntryText(
+				pos=(name_x, 0), size=(max(40, chips_start - 12 - name_x), h), font=0,
+				flags=RT_HALIGN_LEFT | RT_BLEND | RT_VALIGN_CENTER,
+				text=getVersionName(media_source), color=0xffffff, color_sel=0xffffff))
+			return res
+
 		# line 1: video chips (left) + version name (right)
 		chip_x = left_x
 		chip_h = min(28, line_h)
@@ -277,6 +310,7 @@ class EmbyActiveVersionCard(EmbyVersionPanel):
 	def __init__(self):
 		EmbyVersionPanel.__init__(self, None)
 		self.cursorVisible = False
+		self.compact = True
 		self.expanded = False
 		self.tagText = _("WILL PLAY")
 
