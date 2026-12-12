@@ -18,6 +18,7 @@ from Tools.LoadPixmap import LoadPixmap
 from .EmbyList import EmbyList
 from .EmbyListController import EmbyListController
 from .EmbyInfoLine import EmbyInfoLine
+from .EmbyBranding import applyServerBranding
 from .EmbyItemFunctionButtons import EmbyItemFunctionButtons, playItem
 from .EmbySetup import getActiveConnection, EmbySetup
 from .EmbyRestClient import EmbyApiClient, DIRECTORY_PARSER
@@ -94,7 +95,8 @@ class _ServiceRestorer:
 
 class E2EmbyHome(NotificationalScreen):
 	skin = ["""<screen name="E2EmbyHome" position="fill">
-				<ePixmap position="60,30" size="198,60" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/E2EmbyClient/emby-verysmall.png" alphatest="blend"/>
+				<widget name="logo_emby" position="60,30" size="198,60" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/E2EmbyClient/emby-verysmall.png" alphatest="blend"/>
+				<widget name="logo_jellyfin" position="60,30" size="198,60" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/E2EmbyClient/jellyfin-logo.svg" alphatest="blend"/>
 				<widget backgroundColor="background" font="Bold; 50" alphatest="blend" foregroundColor="white" halign="right" position="e-275,25" render="Label" size="220,60" source="global.CurrentTime" valign="center" zPosition="20" cornerRadius="20" transparent="1"  shadowColor="black" shadowOffset="-1,-1">
 					<convert type="ClockToText">Default</convert>
 				</widget>
@@ -109,12 +111,14 @@ class E2EmbyHome(NotificationalScreen):
 				<widget name="f_buttons" position="60,480" size="924,65" font="Regular;32" transparent="1"/>
 				<widget name="list_header" position="55,570" size="900,40" alphatest="blend" font="Regular;28" valign="center" halign="left" transparent="1"/>
 				<widget name="list_watching_header" position="-1920,-1080" size="900,40" alphatest="blend" font="Regular;28" valign="center" halign="left" transparent="1"/>
+				<widget name="list_nextup_header" position="-1920,-1080" size="900,40" alphatest="blend" font="Regular;28" valign="center" halign="left" transparent="1"/>
 				<widget name="list_recent_movies_header" position="-1920,-1080" size="900,40" alphatest="blend" font="Regular;28" valign="center" halign="left" transparent="1"/>
 				<widget name="list" position="40,620" size="e-80,230" scrollbarMode="showNever" transparent="1" />
 				<widget name="list_watching" position="35,820" size="e-80,270" iconWidth="338" iconHeight="192" scrollbarMode="showNever" iconType="Thumb" transparent="1" />
-				<widget name="list_recent_movies" position="35,1150" size="e-80,426" iconWidth="232" iconHeight="330" scrollbarMode="showNever" iconType="Primary" transparent="1"/>
+				<widget name="list_nextup" position="35,1150" size="e-80,270" iconWidth="338" iconHeight="192" scrollbarMode="showNever" iconType="Thumb" transparent="1"/>
+				<widget name="list_recent_movies" position="35,1480" size="e-80,426" iconWidth="232" iconHeight="330" scrollbarMode="showNever" iconType="Primary" transparent="1"/>
 				<widget name="list_recent_tvshows_header" position="-1920,-1080" size="900,40" alphatest="blend" font="Regular;28" valign="center" halign="left" transparent="1"/>
-				<widget name="list_recent_tvshows" position="35,1600" size="e-80,426" iconWidth="232" iconHeight="330" scrollbarMode="showNever" iconType="Primary" transparent="1"/>
+				<widget name="list_recent_tvshows" position="35,1930" size="e-80,426" iconWidth="232" iconHeight="330" scrollbarMode="showNever" iconType="Primary" transparent="1"/>
 			</screen>"""]
 
 	def __init__(self, session, stopped_service_ref=None):
@@ -179,6 +183,10 @@ class E2EmbyHome(NotificationalScreen):
 		self["list"] = EmbyList(isLibrary=True)
 		self["list_watching_header"] = Label(_("Continue watching"))
 		self["list_watching"] = EmbyList()
+		self["logo_emby"] = Pixmap()
+		self["logo_jellyfin"] = Pixmap()
+		self["list_nextup_header"] = Label(_("Next up"))
+		self["list_nextup"] = EmbyList()
 		self["list_recent_movies_header"] = Label(_("Recently added movies"))
 		self["list_recent_movies"] = EmbyList()
 		self["list_recent_tvshows_header"] = Label(_("Recently added tvshows"))
@@ -196,6 +204,8 @@ class E2EmbyHome(NotificationalScreen):
 			self["list"], self["list_header"])
 		self.lists["list_watching"] = EmbyListController(
 			self["list_watching"], self["list_watching_header"])
+		self.lists["list_nextup"] = EmbyListController(
+			self["list_nextup"], self["list_nextup_header"])
 		self.lists["list_recent_movies"] = EmbyListController(
 			self["list_recent_movies"], self["list_recent_movies_header"])
 		self.lists["list_recent_tvshows"] = EmbyListController(
@@ -203,6 +213,7 @@ class E2EmbyHome(NotificationalScreen):
 
 		self["list"].onSelectionChanged.append(self.onSelectedIndexChanged)
 		self["list_watching"].onSelectionChanged.append(self.onSelectedIndexChanged)
+		self["list_nextup"].onSelectionChanged.append(self.onSelectedIndexChanged)
 		self["list_recent_movies"].onSelectionChanged.append(self.onSelectedIndexChanged)
 		self["list_recent_tvshows"].onSelectionChanged.append(self.onSelectedIndexChanged)
 
@@ -239,10 +250,12 @@ class E2EmbyHome(NotificationalScreen):
 		self.plot_width_orig = plot_size.width()
 		self["plot"].resize(plot_size.width(), self.plot_height_orig)
 		self["f_buttons"].instance.hide()
+		applyServerBranding(self)
 
 	def __onShown(self):
 		activeConnection = getActiveConnection()
 		self.lists["list_watching"].enableSelection(self.selected_widget == "list_watching")
+		self.lists["list_nextup"].enableSelection(self.selected_widget == "list_nextup")
 		self.lists["list_recent_movies"].enableSelection(self.selected_widget == "list_recent_movies")
 		self.lists["list_recent_tvshows"].enableSelection(self.selected_widget == "list_recent_tvshows")
 		if self.home_loaded and activeConnection != self.loaded_connection:
@@ -258,6 +271,7 @@ class E2EmbyHome(NotificationalScreen):
 			self["avatar"].hide()
 			self["premiere_badge"].hide()
 			self.lists["list_watching"].visible(False)
+			self.lists["list_nextup"].visible(False)
 			self.lists["list_recent_movies"].visible(False)
 			self.lists["list_recent_tvshows"].visible(False)
 			threads.deferToThread(self.loadHome, activeConnection)
@@ -474,6 +488,8 @@ class E2EmbyHome(NotificationalScreen):
 		self.last_item_id = self[self.selected_widget].selectedItem.get("Id")
 		if "list_watching" in self.availableWidgets:
 			self.loadEmbyList(self["list_watching"], "Resume")
+		if "list_nextup" in self.availableWidgets:
+			self.loadEmbyList(self["list_nextup"], "NextUp")
 		if "list_recent_tvshows" in self.availableWidgets:
 			self.loadEmbyList(self["list_recent_tvshows"], "LastSeries", self.tvshow_libs_ids)
 		if not self[self.selected_widget].isLibrary:
@@ -661,7 +677,8 @@ class E2EmbyHome(NotificationalScreen):
 	def loadHome(self, activeConnection):
 		self.loaded_connection = activeConnection
 		DIRECTORY_PARSER.listDirectory()
-		EmbyApiClient.authorizeUser(activeConnection[1], activeConnection[2], activeConnection[3], activeConnection[4])
+		EmbyApiClient.authorizeUser(activeConnection[1], activeConnection[2], activeConnection[3], activeConnection[4], activeConnection[5])
+		applyServerBranding(self)
 		self.loadUserBadges()
 		libs = EmbyApiClient.getLibraries()
 		libs_list = []
@@ -671,13 +688,13 @@ class E2EmbyHome(NotificationalScreen):
 			for lib in libs:
 				colType = lib.get("CollectionType")
 				if colType and colType == "movies" and lib.get("DisplayPreferencesId", "") not in skippedInLatest:
-					self.movie_libs_ids.append(int(lib.get("Id")))
+					self.movie_libs_ids.append(lib.get("Id") if EmbyApiClient.isJellyfin else int(lib.get("Id")))
 
 				if colType and colType == "tvshows" and lib.get("DisplayPreferencesId", "") not in skippedInLatest:
-					self.tvshow_libs_ids.append(int(lib.get("Id")))
+					self.tvshow_libs_ids.append(lib.get("Id") if EmbyApiClient.isJellyfin else int(lib.get("Id")))
 
 				if colType and colType == "music" and lib.get("DisplayPreferencesId", "") not in skippedInLatest:
-					self.music_libs_ids.append(int(lib.get("Id")))
+					self.music_libs_ids.append(lib.get("Id") if EmbyApiClient.isJellyfin else int(lib.get("Id")))
 
 				libs_list.append((i, lib, lib.get('Name'), None, "0", True))
 				i += 1
@@ -686,6 +703,9 @@ class E2EmbyHome(NotificationalScreen):
 		if self.loadEmbyList(self["list_watching"], "Resume"):
 			if "list_watching" not in self.availableWidgets:
 				self.availableWidgets.append("list_watching")
+		if EmbyApiClient.isJellyfin and self.loadEmbyList(self["list_nextup"], "NextUp"):
+			if "list_nextup" not in self.availableWidgets:
+				self.availableWidgets.append("list_nextup")
 		if self.movie_libs_ids:
 			if self.loadEmbyList(self["list_recent_movies"], "LastMovies", self.movie_libs_ids):
 				if "list_recent_movies" not in self.availableWidgets:
@@ -702,6 +722,9 @@ class E2EmbyHome(NotificationalScreen):
 			if "list_watching" in self.availableWidgets:
 				self.lists["list_watching"].move(40, y).visible(True).enableSelection(self.selected_widget == "list_watching")
 				y += self.lists["list_watching"].getHeight() + 40
+			if "list_nextup" in self.availableWidgets:
+				self.lists["list_nextup"].move(40, y).visible(True).enableSelection(self.selected_widget == "list_nextup")
+				y += self.lists["list_nextup"].getHeight() + 40
 			if "list_recent_movies" in self.availableWidgets:
 				self.lists["list_recent_movies"].move(40, y).visible(True).enableSelection(self.selected_widget == "list_recent_movies")
 				y += self.lists["list_recent_movies"].getHeight() + 40
@@ -730,6 +753,15 @@ class E2EmbyHome(NotificationalScreen):
 			type_part = "/Resume"
 			sortBy = "DatePlayed"
 			includeItems = "Movie,Episode&MediaTypes=Video"
+		elif type == "NextUp":
+			items.extend(EmbyApiClient.getNextUpItems())
+			list = []
+			if items:
+				for i, item in enumerate(items):
+					played_perc = item.get("UserData", {}).get("PlayedPercentage", "0")
+					list.append((i, item, item.get('Name'), None, played_perc, True))
+				widget.loadData(list)
+			return len(list) > 0
 		elif type == "LastMovies":
 			sortBy = "DateCreated"
 			includeItems = "Movie&IsMovie=true&Recursive=true&Filters=IsNotFolder"

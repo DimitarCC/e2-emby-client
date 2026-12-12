@@ -30,3 +30,8 @@ SUBTITLE_TUPLE_SIZE = 6 if DISTRO == "openatv" else 5
 # accent green used throughout the plugin's skin (progress bars, selection, spinner, buttons)
 EMBY_ACCENT_GREEN = "#32772b"
 EMBY_ACCENT_GREEN_RGB = (0x32, 0x77, 0x2b)
+
+# supported server flavours; a connection is either one of these or "auto" (detected on login)
+SERVER_AUTO = "auto"
+SERVER_EMBY = "emby"
+SERVER_JELLYFIN = "jellyfin"

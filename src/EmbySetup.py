@@ -6,6 +6,7 @@ from Screens.Setup import Setup
 from Tools.BoundFunction import boundFunction
 from Tools.Directories import isPluginInstalled
 from . import _, PluginLanguageDomain
+from .Variables import SERVER_AUTO, SERVER_EMBY, SERVER_JELLYFIN
 
 
 def initConnection(index):
@@ -15,6 +16,7 @@ def initConnection(index):
 	config.plugins.e2embyclient.connections[index].port = ConfigInteger(default=8096, limits=(1, 65555))
 	config.plugins.e2embyclient.connections[index].user = ConfigText(default="user", visible_width=50, fixed_size=False)
 	config.plugins.e2embyclient.connections[index].password = ConfigText(default="password", visible_width=50, fixed_size=False)
+	config.plugins.e2embyclient.connections[index].servertype = ConfigSelection(default=SERVER_AUTO, choices=[(SERVER_AUTO, _("Auto detect")), (SERVER_EMBY, "Emby"), (SERVER_JELLYFIN, "Jellyfin")])
 	return config.plugins.e2embyclient.connections[index]
 
 
@@ -55,9 +57,10 @@ def getActiveConnection():
 		port = config.plugins.e2embyclient.connections[config.plugins.e2embyclient.activeconnection.value].port.value
 		username = config.plugins.e2embyclient.connections[config.plugins.e2embyclient.activeconnection.value].user.value
 		password = config.plugins.e2embyclient.connections[config.plugins.e2embyclient.activeconnection.value].password.value
-		return (name, url, port, username, password)
+		servertype = config.plugins.e2embyclient.connections[config.plugins.e2embyclient.activeconnection.value].servertype.value
+		return (name, url, port, username, password, servertype)
 	except:
-		return ("", "", 0, "", "")
+		return ("", "", 0, "", "", SERVER_AUTO)
 
 
 class EmbySetup(Setup):

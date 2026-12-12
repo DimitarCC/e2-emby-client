@@ -194,7 +194,7 @@ class EmbyPlayer(MoviePlayer):
 		return DISTRO == "openvix" and MEDIASERVICE != "servicehisilicon" and config.plugins.e2embyclient.play_system.value == "4097"
 
 	def buildServiceRef(self, item, is_trailer, trailer_url, startPos=None):
-		item_id = int(item.get("Id", "0"))
+		item_id = EmbyApiClient.parseItemId(item.get("Id", "0"))
 		item_name = item.get("Name", "Stream")
 		media_sources = item.get("MediaSources")
 		ref = None
@@ -209,9 +209,9 @@ class EmbyPlayer(MoviePlayer):
 			media_source_id = media_source.get("Id")
 			play_session_id = str(uuid4())
 			if item.get("Type") == "Audio":
-				directStreamUrl = f"/audio/{item_id}/stream.{container}?static=true&DeviceId={EmbyApiClient.device_id}&MediaSourceId={media_source_id}&PlaySessionId={play_session_id}&api_key={EmbyApiClient.access_token}"
+				directStreamUrl = f"/{'Audio' if EmbyApiClient.isJellyfin else 'audio'}/{item_id}/stream.{container}?static=true&DeviceId={EmbyApiClient.device_id}&MediaSourceId={media_source_id}&PlaySessionId={play_session_id}&api_key={EmbyApiClient.access_token}"
 			else:
-				directStreamUrl = f"/videos/{item_id}/original.{container}?DeviceId={EmbyApiClient.device_id}&MediaSourceId={media_source_id}&PlaySessionId={play_session_id}&api_key={EmbyApiClient.access_token}"
+				directStreamUrl = f"/videos/{item_id}/{'stream' if EmbyApiClient.isJellyfin else 'original'}.{container}?{'Static=true&' if EmbyApiClient.isJellyfin else ''}DeviceId={EmbyApiClient.device_id}&MediaSourceId={media_source_id}&PlaySessionId={play_session_id}&api_key={EmbyApiClient.access_token}"
 			if self.__usesUrlPlaybackParams():
 				# Bake the resume position and default audio/subtitle track
 				# straight into the stream URL instead of starting at
@@ -225,9 +225,9 @@ class EmbyPlayer(MoviePlayer):
 				params.append(f"e2subtitletrack={sindex}")
 				directStreamUrl += ("&" if "?" in directStreamUrl else "?") + "&".join(params)
 			url = f"{EmbyApiClient.server_root}{directStreamUrl}"
-			ref = eServiceReference("%s:0:1:%x:1009:1:CCCC0000:0:0:0:%s:%s" % (config.plugins.e2embyclient.play_system.value, item_id, url.replace(":", "%3a"), item_name))
+			ref = eServiceReference("%s:0:1:%x:1009:1:CCCC0000:0:0:0:%s:%s" % (config.plugins.e2embyclient.play_system.value, EmbyApiClient.serviceRefId(item_id), url.replace(":", "%3a"), item_name))
 		if is_trailer and trailer_url:
-			ref = eServiceReference("%s:0:1:%x:1010:1:CCCC0000:0:0:0:%s:%s" % (config.plugins.e2embyclient.play_system.value, item_id, trailer_url.replace(":", "%3a"), f"Trailer - {item_name}"))
+			ref = eServiceReference("%s:0:1:%x:1010:1:CCCC0000:0:0:0:%s:%s" % (config.plugins.e2embyclient.play_system.value, EmbyApiClient.serviceRefId(item_id), trailer_url.replace(":", "%3a"), f"Trailer - {item_name}"))
 		if ref is None:
 			print(f"[EmbyPlayer] ERROR ref is None for item '{item}'")
 			print(f" is_trailer -> {is_trailer}")
@@ -960,7 +960,7 @@ class EmbyPlayer(MoviePlayer):
 			pass  # TODO: add message, log, etc...
 
 	def subtitleListIject(self, subtitlesList):
-		item_id = int(self.item.get("Id", "0"))
+		item_id = EmbyApiClient.parseItemId(self.item.get("Id", "0"))
 		media_sources = self.item.get("MediaSources")
 		if not media_sources:
 			return
@@ -984,7 +984,7 @@ class EmbyPlayer(MoviePlayer):
 		subtitletracks = [sub for sub in media_streams if sub.get("Type") == "Subtitle" and sub.get("IsTextSubtitleStream")]
 		for stream in subtitletracks:
 			index = int(stream.get("Index"))
-			subs_uri = f"{EmbyApiClient.server_root}/emby/Items/{item_id}/{media_source.get("Id")}/Subtitles/{index}/stream.srt?api_key={EmbyApiClient.access_token}"
+			subs_uri = f"{EmbyApiClient.server_root}{EmbyApiClient.subtitleStreamPath(item_id, media_source.get("Id"), index)}?api_key={EmbyApiClient.access_token}"
 			if SUBTITLE_TUPLE_SIZE == 5:
 				subtitlesList.append((2, i, 4, index, stream.get("Language"), self.runSubtitles, subs_uri))
 			else:
@@ -1009,7 +1009,7 @@ class EmbyPlayer(MoviePlayer):
 		sindex = -1
 		curSubIndex = -1
 		subtitle = None
-		item_id = int(item.get("Id", "0"))
+		item_id = EmbyApiClient.parseItemId(item.get("Id", "0"))
 		media_sources = item.get("MediaSources")
 		if not media_sources:
 			return 0, None
@@ -1036,7 +1036,7 @@ class EmbyPlayer(MoviePlayer):
 				# precede it).
 				curSubIndex = sub_index_emby
 				if isTextSubtitle:
-					subs_uri = f"{EmbyApiClient.server_root}/emby/Items/{item_id}/{media_source.get("Id")}/Subtitles/{sub_index_emby}/stream.srt?api_key={EmbyApiClient.access_token}"
+					subs_uri = f"{EmbyApiClient.server_root}{EmbyApiClient.subtitleStreamPath(item_id, media_source.get("Id"), sub_index_emby)}?api_key={EmbyApiClient.access_token}"
 					if SUBTITLE_TUPLE_SIZE == 5:
 						subtitle = (2, sindex + 1, 4, sub_index_emby, subtitle_obj.get("Language"), self.runSubtitles, subs_uri)
 					else:

@@ -15,6 +15,7 @@ from .EmbyList import EmbyList
 from .EmbyListController import EmbyListController
 from .EmbyMusicRowList import EmbyMusicRowList
 from .EmbyRestClient import EmbyApiClient
+from .EmbyBranding import applyServerBranding
 from .EmbyInfoLine import EmbyInfoLine
 from .EmbyItemFunctionButtons import playQueue
 from .EmbyMovieItemView import EmbyMovieItemView
@@ -46,7 +47,8 @@ class E2EmbyLibrary(NotificationalScreen):
 	pager = """<widget addon="Pager" connection="list" position="745,145+e-220+10" size="500,25" transparent="1" backgroundColor="background" zPosition="40" />"""
 	skin = [f"""<screen name="E2EmbyLibrary" position="fill">
 					<widget name="header" position="center,30" size="700,50" font="Bold;32" transparent="1" alphaBlend="1"/>
-					<ePixmap position="60,30" size="198,60" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/E2EmbyClient/emby-verysmall.png" alphatest="blend"/>
+					<widget name="logo_emby" position="60,30" size="198,60" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/E2EmbyClient/emby-verysmall.png" alphatest="blend"/>
+					<widget name="logo_jellyfin" position="60,30" size="198,60" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/E2EmbyClient/jellyfin-logo.svg" alphatest="blend"/>
 					<widget backgroundColor="background" font="Bold; 50" alphatest="blend" foregroundColor="white" halign="right" position="e-275,25" render="Label" size="220,60" source="global.CurrentTime" valign="center" zPosition="20" cornerRadius="20" transparent="1"  shadowColor="black" shadowOffset="-1,-1">
 						<convert type="ClockToText">Default</convert>
 					</widget>
@@ -121,7 +123,9 @@ class E2EmbyLibrary(NotificationalScreen):
 		NotificationalScreen.__init__(self, session)
 		self.exitResult = 0
 		self.library = library
-		self.library_id = int(library.get("Id", "0"))
+		self.library_id = library.get("Id", "0") if EmbyApiClient.isJellyfin else int(library.get("Id", "0"))
+		self["logo_emby"] = Pixmap()
+		self["logo_jellyfin"] = Pixmap()
 		self.type = library.get("CollectionType")
 		self.is_init = False
 		self.selected_widget = None
@@ -289,6 +293,7 @@ class E2EmbyLibrary(NotificationalScreen):
 				self.selected_widget = "list"
 
 	def __onLayoutFinished(self):
+		applyServerBranding(self)
 		plot = self["plot"]
 		plot_pos = plot.instance.position()
 		plot_size = plot.instance.size()

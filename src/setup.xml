@@ -34,5 +34,6 @@
 		<item level="0" text="Port" description="Port of the Connection.">self.entry.port</item>
 		<item level="0" text="User" description="User for the Connection.">self.entry.user</item>
 		<item level="0" text="Password" description="Password for the Connection.">self.entry.password</item>
+		<item level="0" text="Server type" description="Type of the media server. Auto detect asks the server whether it is an Emby or a Jellyfin server.">self.entry.servertype</item>
 	</setup>
 </setupxml>

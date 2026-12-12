@@ -13,7 +13,7 @@ from . import _
 initConfig()
 
 PROGRAM_NAME = _("Emby Player")
-PROGRAM_DESCRIPTION = _("A client for Emby server")
+PROGRAM_DESCRIPTION = _("A client for Emby and Jellyfin servers")
 
 
 class MountChoices:

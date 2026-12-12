@@ -45,12 +45,12 @@ class _PlaybackStarter:
 
 
 def _buildThemeSongRef(song):
-	song_id = int(song.get("Id", "0"))
+	song_id = EmbyApiClient.parseItemId(song.get("Id", "0"))
 	media_sources = song.get("MediaSources", [])
 	container = media_sources[0].get("Container") if media_sources else "mp3"
-	url = f"{EmbyApiClient.server_root}/audio/{song_id}/stream.{container}?static=true&api_key={EmbyApiClient.access_token}&DeviceId={EmbyApiClient.device_id}"
+	url = f"{EmbyApiClient.server_root}/{'Audio' if EmbyApiClient.isJellyfin else 'audio'}/{song_id}/stream.{container}?static=true&api_key={EmbyApiClient.access_token}&DeviceId={EmbyApiClient.device_id}"
 	name = song.get("Name", "Theme")
-	return eServiceReference("%s:0:2:%x:1011:1:CCCC0000:0:0:0:%s:%s" % (config.plugins.e2embyclient.play_system.value, song_id, url.replace(":", "%3a"), name))
+	return eServiceReference("%s:0:2:%x:1011:1:CCCC0000:0:0:0:%s:%s" % (config.plugins.e2embyclient.play_system.value, EmbyApiClient.serviceRefId(song_id), url.replace(":", "%3a"), name))
 
 
 def _startThemeMusic(songs, owner):
