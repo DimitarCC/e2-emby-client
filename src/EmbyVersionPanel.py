@@ -149,13 +149,14 @@ class EmbyVersionPanel(GUIComponent):
 
 	def applySkin(self, desktop, parent):
 		attribs = []
-		for (attrib, value) in self.skinAttributes[:]:
-			if attrib == "font":
-				self.font = parseFont(value, parent.scale)
-			elif attrib == "rowHeight":
-				self.rowHeight = int(value)
-			else:
-				attribs.append((attrib, value))
+		if self.skinAttributes is not None:
+			for (attrib, value) in self.skinAttributes[:]:
+				if attrib == "font":
+					self.font = parseFont(value, parent.scale)
+				elif attrib == "rowHeight":
+					self.rowHeight = int(value)
+				else:
+					attribs.append((attrib, value))
 		self.skinAttributes = attribs
 		self.l.setFont(0, self.font)
 		try:
