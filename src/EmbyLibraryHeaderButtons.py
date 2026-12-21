@@ -114,10 +114,19 @@ class EmbyLibraryHeaderButtons(GUIComponent):
 				(len(self.buttons), _("Recommendations"), "recommend"))
 			self.buttons.append((len(self.buttons), _("Albums"), "albums"))
 			self.buttons.append((len(self.buttons), _("Artists"), "artists"))
+		elif type == "homevideos":
+			self.buttons.append((len(self.buttons), _("Videos"), "videos"))
+			self.buttons.append((len(self.buttons), _("Photos"), "photos"))
+			self.buttons.append((len(self.buttons), _("Tags"), "tags"))
+			self.buttons.append((len(self.buttons), _("Folders"), "browse"))
+		elif type == "photos":
+			self.buttons.append((len(self.buttons), _("Photos"), "photos"))
+			self.buttons.append((len(self.buttons), _("Folders"), "browse"))
 		elif type == "boxsets":
 			self.hide()
 
-		self.buttons.append((len(self.buttons), _("Favorites"), "favlist"))
+		if type not in ("homevideos", "photos"):
+			self.buttons.append((len(self.buttons), _("Favorites"), "favlist"))
 
 		self.updateInfo()
 

@@ -56,6 +56,17 @@ def crop_image_from_bytes(image_bytes, target_width, target_height, dest_file):
 		cropped_img.save(dest_file, format='JPEG')
 
 
+def resize_cover_crop(image_bytes, target_size, dest_file):
+	"""Scale the image so it covers target_size completely, then center-crop the overflow."""
+	img = Image.open(BytesIO(image_bytes)).convert("RGB")
+	target_width, target_height = target_size
+	ratio = max(target_width / img.width, target_height / img.height)
+	img = img.resize((max(target_width, round(img.width * ratio)), max(target_height, round(img.height * ratio))), Image.LANCZOS)
+	left = (img.width - target_width) // 2
+	top = (img.height - target_height) // 2
+	img.crop((left, top, left + target_width, top + target_height)).save(dest_file, format='JPEG')
+
+
 def resize_and_center_image(image_bytes, target_size, dest_file, background_color=(0, 0, 0)):
 	# Open image
 	img = Image.open(BytesIO(image_bytes)).convert("RGBA")

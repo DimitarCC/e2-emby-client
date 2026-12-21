@@ -1,4 +1,5 @@
 from os.path import join
+from urllib.parse import quote
 from twisted.internet import reactor, threads
 from PIL import Image
 
@@ -27,7 +28,7 @@ from .EmbyLibraryCharacterBar import EmbyLibraryCharacterBar
 from .EmbyLoadingScreen import showLoadingScreen
 from .EmbyNotification import NotificationalScreen
 from .EmbyToolbarChips import EmbyChip, EmbyChipBar, loadChipPixmaps
-from .EmbySortFilter import EmbySortFilterState, EmbyOptionsOverlay, getDefaultSort, getSortLabel, KIND_MOVIES, KIND_SERIES, KIND_BOXSETS, KIND_ALBUMS, KIND_ARTISTS
+from .EmbySortFilter import EmbySortFilterState, EmbyOptionsOverlay, getDefaultSort, getSortLabel, KIND_MOVIES, KIND_SERIES, KIND_BOXSETS, KIND_ALBUMS, KIND_ARTISTS, KIND_PHOTOS
 from .Variables import plugin_dir, PAGERSUPPORT
 from . import _
 
@@ -41,6 +42,17 @@ MODE_FAVORITES = 2
 MODE_ALBUMS = 3
 MODE_ARTISTS = 4
 MODE_ARTIST_ALBUMS = 5
+MODE_BROWSE = 6  # the "Folders" tab
+MODE_VIDEOS = 7
+MODE_PHOTOS = 8
+MODE_TAGS = 9
+MODE_TAG_ITEMS = 10
+PHOTO_MODES = (MODE_BROWSE, MODE_VIDEOS, MODE_PHOTOS, MODE_TAGS, MODE_TAG_ITEMS)
+# header tab command -> the mode it shows (a tag's items belong to the "tags" tab)
+PHOTO_TAB_MODES = {"videos": MODE_VIDEOS, "photos": MODE_PHOTOS, "tags": MODE_TAGS, "browse": MODE_BROWSE}
+
+PHOTO_LIBRARY_TYPES = ("homevideos", "photos")
+FOLDER_ITEM_TYPES = ("Folder", "PhotoAlbum", "CollectionFolder", "UserView")
 
 
 class E2EmbyLibrary(NotificationalScreen):
@@ -127,6 +139,10 @@ class E2EmbyLibrary(NotificationalScreen):
 		self["logo_emby"] = Pixmap()
 		self["logo_jellyfin"] = Pixmap()
 		self.type = library.get("CollectionType")
+		self.is_photo_lib = self.type in PHOTO_LIBRARY_TYPES
+		# folders entered so far while browsing a photo library: [(folder id, name)]
+		self.folder_stack = []
+		self.selected_tag = None
 		self.is_init = False
 		self.selected_widget = None
 		self.last_selected_widget = None
@@ -183,6 +199,7 @@ class E2EmbyLibrary(NotificationalScreen):
 		self["header"] = EmbyLibraryHeaderButtons(self)
 		self["charbar"] = EmbyLibraryCharacterBar()
 		self["list"] = EmbyGridList()
+		self["list"].fit_icons = self.is_photo_lib
 		self["title_logo"] = Pixmap()
 		self["title"] = Label()
 		self["subtitle"] = Label()
@@ -273,6 +290,14 @@ class E2EmbyLibrary(NotificationalScreen):
 		if self.overlay.isOpen():
 			self.overlay.cancel()
 			return
+		if self.is_photo_lib and self.mode == MODE_BROWSE and self.folder_stack:
+			self.folder_stack.pop()
+			self.openPhotoMode(MODE_BROWSE)
+			return
+		if self.is_photo_lib and self.mode == MODE_TAG_ITEMS:
+			self.selected_tag = None
+			self.openPhotoMode(MODE_TAGS)
+			return
 		self.close(self.exitResult)
 
 	def __onShown(self):
@@ -280,7 +305,10 @@ class E2EmbyLibrary(NotificationalScreen):
 			self.is_init = True
 			self["header"].setItem(self.library)
 			threads.deferToThread(self.loadSuggestedTabItems)
-			if self.type != "boxsets":
+			if self.is_photo_lib:
+				self.selected_widget = "list"
+				self.openPhotoMode(PHOTO_TAB_MODES[self["header"].buttons[0][2]])
+			elif self.type != "boxsets":
 				self["list"].hide()
 				self["charbar"].hide()
 				self["charbar"].enableSelection(False)
@@ -311,7 +339,7 @@ class E2EmbyLibrary(NotificationalScreen):
 		self.overlay.layoutFinished()
 
 	def onSelectedIndexChanged(self, widget=None, item_id=None):
-		sel_widget = self.selected_widget if self.selected_widget != "header" else self.available_widgets[0]
+		sel_widget = self.selected_widget if self.selected_widget != "header" else (self.available_widgets[0] if self.available_widgets else "list")
 		if not sel_widget or isinstance(self[sel_widget].selectedItem, tuple):
 			return
 		if not self[sel_widget].selectedItem and self.mode != MODE_RECOMMENDATIONS:
@@ -327,7 +355,7 @@ class E2EmbyLibrary(NotificationalScreen):
 		self.sel_timer.start(config.plugins.e2embyclient.changedelay.value, True)
 
 	def trigger_sel_changed_event(self):
-		sel_widget = self.selected_widget if self.selected_widget != "header" else self.available_widgets[0]
+		sel_widget = self.selected_widget if self.selected_widget != "header" else (self.available_widgets[0] if self.available_widgets else "list")
 		threads.deferToThread(self.loadSelectedItemDetails, self[sel_widget].selectedItem, self[sel_widget])
 
 	def pageUp(self):
@@ -365,9 +393,9 @@ class E2EmbyLibrary(NotificationalScreen):
 		if self.selected_widget is None:
 			return
 
-		if self.selected_widget == "charbar" and self.mode in [MODE_LIST, MODE_FAVORITES, MODE_ALBUMS, MODE_ARTISTS, MODE_ARTIST_ALBUMS]:
+		if self.selected_widget == "charbar" and self.mode in [MODE_LIST, MODE_FAVORITES, MODE_ALBUMS, MODE_ARTISTS, MODE_ARTIST_ALBUMS, *PHOTO_MODES]:
 			return
-		if self.mode in [MODE_LIST, MODE_FAVORITES, MODE_ALBUMS, MODE_ARTISTS, MODE_ARTIST_ALBUMS] and self.selected_widget == "list" and self["list"].getIsAtFirstColumn() and self.charbarAvailable():
+		if self.mode in [MODE_LIST, MODE_FAVORITES, MODE_ALBUMS, MODE_ARTISTS, MODE_ARTIST_ALBUMS, *PHOTO_MODES] and self.selected_widget == "list" and self["list"].getIsAtFirstColumn() and self.charbarAvailable():
 			self.selected_widget = "charbar"
 			self["list"].toggleSelection(False)
 			self["charbar"].enableSelection(True)
@@ -453,8 +481,8 @@ class E2EmbyLibrary(NotificationalScreen):
 		current_widget_index = self.available_widgets.index(self.selected_widget) if self.selected_widget in self.available_widgets else -1
 		if self.selected_widget == "header":
 			self[self.selected_widget].setFocused(False)
-			self[self.selected_widget].setSelectedIndex(self.mode)
-			self.selected_widget = self.available_widgets[0] if self.mode == MODE_RECOMMENDATIONS else "list"
+			self[self.selected_widget].setSelectedIndex(self.headerIndexForMode())
+			self.selected_widget = self.available_widgets[0] if self.mode == MODE_RECOMMENDATIONS and self.available_widgets else "list"
 			self[self.selected_widget].toggleSelection(True)
 			self.last_selected_widget = self.selected_widget
 		else:
@@ -537,6 +565,38 @@ class E2EmbyLibrary(NotificationalScreen):
 			self.lists["list_recommend_4"].visible(False)
 			self.lists["list_recommend_5"].visible(False)
 
+	def headerIndexForMode(self):
+		if self.is_photo_lib:
+			mode = MODE_TAGS if self.mode == MODE_TAG_ITEMS else self.mode
+			for button in self["header"].buttons:
+				if PHOTO_TAB_MODES.get(button[2]) == mode:
+					return button[0]
+			return 0
+		return self.mode
+
+	def openPhotoMode(self, mode):
+		"""Show one of the photo library tabs (or a tag's items / a sub folder) in the grid."""
+		self.list_data = []
+		self["list"].loadData([])
+		self["charbar"].setList([])
+		self.mode = mode
+		self["list"].setCompactIcons()
+		self.toggleSuggestionSectionVisibility(False)
+		self.toggleItemsSectionVisibility(True)
+		self.updateCharbar()
+		self.updateToolbar()
+		self["count_txt"].text = _("Loading...")
+		threads.deferToThread(self.photoLoaders()[mode])
+
+	def photoLoaders(self):
+		return {MODE_BROWSE: self.loadBrowse, MODE_VIDEOS: self.loadVideos, MODE_PHOTOS: self.loadPhotos, MODE_TAGS: self.loadTags, MODE_TAG_ITEMS: self.loadTagItems}
+
+	def openPhoto(self, selected_item):
+		photos = [row[1] for row in self.list_data if row[1].get("Type") == "Photo"]
+		start = next((i for i, p in enumerate(photos) if p.get("Id") == selected_item.get("Id")), 0)
+		from .EmbyPhotoViewer import EmbyPhotoViewer
+		self.session.open(EmbyPhotoViewer, photos, start)
+
 	def clearListWidget(self, target_mode):
 		if self.list_data and self.mode != target_mode:
 			self["list"].loadData([])
@@ -562,6 +622,10 @@ class E2EmbyLibrary(NotificationalScreen):
 				threads.deferToThread(self.loadItems)
 				self.toggleSuggestionSectionVisibility(False)
 				self.toggleItemsSectionVisibility(True)
+			elif command in PHOTO_TAB_MODES:
+				self.folder_stack = []
+				self.selected_tag = None
+				self.openPhotoMode(PHOTO_TAB_MODES[command])
 			elif command == "favlist":
 				self.clearListWidget(MODE_FAVORITES)
 				self.mode = MODE_FAVORITES
@@ -598,6 +662,20 @@ class E2EmbyLibrary(NotificationalScreen):
 			if not selected_item:
 				return
 			item_type = selected_item.get("Type")
+			if self.is_photo_lib:
+				if item_type == "Tag":
+					self.selected_tag = selected_item.get("Name")
+					self.openPhotoMode(MODE_TAG_ITEMS)
+				elif item_type in FOLDER_ITEM_TYPES or selected_item.get("IsFolder"):
+					self.folder_stack.append((selected_item.get("Id"), selected_item.get("Name", "")))
+					self.openPhotoMode(MODE_BROWSE)
+				elif item_type == "Photo":
+					self.openPhoto(selected_item)
+				else:
+					showLoadingScreen(self.session)
+					start_pos = int(selected_item.get("UserData", {}).get("PlaybackPositionTicks", "0")) / 10_000_000
+					playQueue([selected_item], 0, self.session, self.playerExitCallback, startPos=start_pos)
+				return
 			if item_type == "Audio":
 				showLoadingScreen(self.session)
 				start_pos = int(selected_item.get("UserData", {}).get("PlaybackPositionTicks", "0")) / 10_000_000
@@ -650,6 +728,8 @@ class E2EmbyLibrary(NotificationalScreen):
 			threads.deferToThread(self.loadSuggestedTabItems)
 			if self.mode == MODE_LIST:
 				threads.deferToThread(self.loadItems)
+			elif self.mode in PHOTO_MODES:
+				threads.deferToThread(self.photoLoaders()[self.mode])
 			elif self.mode == MODE_FAVORITES:
 				threads.deferToThread(self.loadFavItems)
 			elif self.mode == MODE_ALBUMS:
@@ -684,6 +764,28 @@ class E2EmbyLibrary(NotificationalScreen):
 	def loadItems(self):
 		self.fillGrid(EmbyApiClient.getItemsFromLibrary(self.library_id, self.type, **self.viewArgs()))
 
+	def loadBrowse(self):
+		parent_id = self.folder_stack[-1][0] if self.folder_stack else self.library_id
+		items = EmbyApiClient.getFolderItems(parent_id, **self.viewArgs()) or []
+		# folders first, like the official client (the sort is stable, so the chosen order is kept within each group)
+		items = sorted(items, key=lambda i: not (i.get("Type") in FOLDER_ITEM_TYPES or i.get("IsFolder")))
+		self.fillGrid(items)
+
+	def loadVideos(self):
+		self.fillGrid(EmbyApiClient.getMediaItemsRecursive(self.library_id, "Video", **self.viewArgs()))
+
+	def loadPhotos(self):
+		self.fillGrid(EmbyApiClient.getMediaItemsRecursive(self.library_id, "Photo", **self.viewArgs()))
+
+	def loadTags(self):
+		# tags are plain strings on the server, show each one as a tile that opens its items
+		self.fillGrid([{"Id": f"tag:{tag}", "Name": tag, "Type": "Tag", "ImageTags": {}} for tag in EmbyApiClient.getLibraryTags(self.library_id)])
+
+	def loadTagItems(self):
+		args = self.viewArgs()
+		args["query"] += "&Tags=" + quote(self.selected_tag or "")
+		self.fillGrid(EmbyApiClient.getMediaItemsRecursive(self.library_id, "Video,Photo", **args))
+
 	def loadFavItems(self):
 		self.fillGrid(EmbyApiClient.getFavItemsFromLibrary(self.library_id, self.type, **self.viewArgs()))
 
@@ -703,6 +805,8 @@ class E2EmbyLibrary(NotificationalScreen):
 
 	def viewKind(self, mode=None):
 		mode = self.mode if mode is None else mode
+		if self.is_photo_lib:
+			return KIND_PHOTOS
 		if mode in (MODE_ALBUMS, MODE_ARTIST_ALBUMS):
 			return KIND_ALBUMS
 		if mode == MODE_ARTISTS:
@@ -762,6 +866,8 @@ class E2EmbyLibrary(NotificationalScreen):
 		flt.active = count > 0
 		flt.active_text = _("%d active") % count
 		flt.peek_text = f"{_('Filter')} · {count}" if count else _("Filter")
+		if self.mode == MODE_TAGS:  # a plain list of names, nothing to sort or filter
+			sort.visible = flt.visible = False
 		self.chip_reset.visible = not view.isDefault()
 		self.chip_reset.active_text = self.chip_reset.peek_text = _("Reset")
 		self.chip_bar.setShown(True)
@@ -778,6 +884,13 @@ class E2EmbyLibrary(NotificationalScreen):
 			return
 		count = len(self.list_data)
 		self["count_txt"].text = _("%d items") % count if count else ""
+		crumb = None
+		if self.mode == MODE_BROWSE and self.folder_stack:
+			crumb = self.folder_stack[-1][1]
+		elif self.mode == MODE_TAG_ITEMS:
+			crumb = self.selected_tag
+		if crumb and count:
+			self["count_txt"].text = f"{crumb} · {self['count_txt'].text}"
 		if count or not self.is_init:
 			self["empty_txt"].hide()
 		else:
@@ -787,6 +900,11 @@ class E2EmbyLibrary(NotificationalScreen):
 	def reloadGrid(self):
 		loader = {
 			MODE_LIST: self.loadItems,
+			MODE_BROWSE: self.loadBrowse,
+			MODE_VIDEOS: self.loadVideos,
+			MODE_PHOTOS: self.loadPhotos,
+			MODE_TAGS: self.loadTags,
+			MODE_TAG_ITEMS: self.loadTagItems,
 			MODE_FAVORITES: self.loadFavItems,
 			MODE_ALBUMS: self.loadAlbums,
 			MODE_ARTISTS: self.loadArtists,
@@ -1036,6 +1154,8 @@ class E2EmbyLibrary(NotificationalScreen):
 		self.onSelectedIndexChanged()
 
 	def loadSuggestedTabItems(self):
+		if self.is_photo_lib:
+			return  # photo libraries have no recommendation rows
 		threads.deferToThread(self.loadSuggestionTabbleItems).addCallback(self.setWidgetsPosition)
 
 	def loadSelectedItemDetails(self, item, widget):

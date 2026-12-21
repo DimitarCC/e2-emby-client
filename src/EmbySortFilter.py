@@ -23,6 +23,7 @@ KIND_SERIES = "tvshows"
 KIND_BOXSETS = "boxsets"
 KIND_ALBUMS = "albums"
 KIND_ARTISTS = "artists"
+KIND_PHOTOS = "photos"
 
 # Remote control key colours, shared by the library toolbar and the dialogs' hint rows
 KEY_COLORS = {
@@ -47,6 +48,8 @@ def getSortOptions(kind):
 		return [name, ("AlbumArtist", _("Album artist"), ASC), community, added, played, ("PlayCount", _("Play count"), DESC), release, random]
 	if kind == KIND_ARTISTS:
 		return [name, random, added]
+	if kind == KIND_PHOTOS:
+		return [name, random, added, ("PremiereDate", _("Date taken"), DESC)]
 	return [name, random, community, ("CriticRating", _("Critic rating"), DESC), added, played, ("OfficialRating", _("Parental rating"), ASC), ("PlayCount", _("Play count"), DESC), release, ("Runtime", _("Runtime"), ASC)]
 
 
@@ -83,6 +86,8 @@ def getFilterCategories(kind, favorites_only=False):
 	if favorites_only:
 		cats = [(k, label, [o for o in opts if o[0] != "IsFavorite"]) for k, label, opts in cats]
 		cats = [c for c in cats if c[2]]
+	if kind == KIND_PHOTOS:
+		return cats
 	cats.append(("genres", _("Genres"), None))
 	if kind in (KIND_MOVIES, KIND_SERIES, KIND_BOXSETS):
 		cats.append(("ratings", _("Parental rating"), None))

@@ -30,6 +30,7 @@ class EmbyGridList(GUIComponent):
 		self.thumbs = {}
 		self.onSelectionChanged = []
 		self.check24 = LoadPixmap("%s/check_24.png" % plugin_dir)
+		self.play_icon = LoadPixmap("%s/play.png" % plugin_dir)
 		self.selectionEnabled = True
 		self.font = gFont("Regular", 18)
 		self.badgeFont = gFont("Regular", 18)
@@ -45,6 +46,13 @@ class EmbyGridList(GUIComponent):
 		self.l.setItemHeight(self.itemHeight)
 		self.l.setItemWidth(self.itemWidth)
 		self.icon_type = "Primary"
+		# photos: keep the aspect ratio and center the image in the tile instead of stretching it
+		self.fit_icons = False
+		# compact (photo) layout: dense tiles filling the whole item, no caption below
+		self.compact = False
+		self.caption_height = 90
+		self.base_spacing = self.spacing
+		self.cols = 1
 		self.refreshing = False
 		self.running = False
 		self.redrawing_thread_running = False
@@ -123,10 +131,9 @@ class EmbyGridList(GUIComponent):
 		return index // self.items_per_page
 
 	def isIndexInCurrentPage(self, index):
-		item_page_index = index // self.items_per_page
-		min = self.currentPage
-		max = self.currentPage
-		return item_page_index >= min and item_page_index <= max
+		# the current page plus the partially visible row peeking in below it
+		first = self.currentPage * self.items_per_page
+		return first <= index < first + self.items_per_page + self.cols
 
 	def getIsAtFirstRow(self):
 		size = self.instance.size()
@@ -177,8 +184,9 @@ class EmbyGridList(GUIComponent):
 		self.skinAttributes = attribs
 		self.l.setFont(0, self.font)
 		self.l.setFont(1, self.badgeFont)
+		self.base_spacing = self.spacing
 		self.itemWidth = self.iconWidth + self.spacing * 2
-		self.itemHeight = self.iconHeight + 90 + self.spacing * 2
+		self.itemHeight = self.iconHeight + self.caption_height + self.spacing * 2
 		self.l.setItemHeight(self.itemHeight)
 		self.l.setItemWidth(self.itemWidth)
 		self.instance.setOrientation(self.orientation)
@@ -191,24 +199,49 @@ class EmbyGridList(GUIComponent):
 		size = self.instance.size()
 		width = size.width()
 		height = size.height()
-		cols = width // self.itemWidth
-		rows = height // self.itemHeight
+		cols = max(width // self.itemWidth, 1)
+		rows = max(height // self.itemHeight, 1)
+		self.cols = cols
 		self.items_per_page = cols * rows
 
 	def setIconSize(self, iconWidth, iconHeight):
 		# Lets a screen switch this shared grid widget between a portrait
 		# (movies/series) and square (albums/artists) layout at runtime,
 		# since the skin only ever defines one "list" widget per screen.
-		if self.iconWidth == iconWidth and self.iconHeight == iconHeight:
+		if not self.compact and self.iconWidth == iconWidth and self.iconHeight == iconHeight:
 			return
+		self.compact = False
+		self.caption_height = 90
+		self.spacing = self.base_spacing
 		self.iconWidth = iconWidth
 		self.iconHeight = iconHeight
+		self.__applyItemSize()
+
+	def setCompactIcons(self, cols=6, spacing=4):
+		"""Dense 4:3 photo tiles, `cols` per row, filling the widget's width."""
+		if not self.instance:
+			return
+		self.compact = True
+		self.caption_height = 0
+		self.spacing = spacing
+		self.itemWidth = (self.instance.size().width() - 24) // cols  # leave room for the scrollbar
+		self.iconWidth = self.itemWidth - spacing * 2
+		self.iconHeight = self.iconWidth * 3 // 4
+		self.__applyItemSize()
+
+	def __applyItemSize(self):
 		self.itemWidth = self.iconWidth + self.spacing * 2
-		self.itemHeight = self.iconHeight + 90 + self.spacing * 2
+		self.itemHeight = self.iconHeight + self.caption_height + self.spacing * 2
 		self.l.setItemHeight(self.itemHeight)
 		self.l.setItemWidth(self.itemWidth)
 		if self.instance:
 			self.__recalcItemMetrics()
+
+	def imageSizeArgs(self):
+		if self.fit_icons:
+			# fetched at 2x so a tile can be covered after cropping a portrait/panorama; the crop is done locally
+			return {"max_width": self.iconWidth * 2, "max_height": self.iconHeight * 2, "req_width": self.iconWidth, "req_height": self.iconHeight, "fit_type": "cover"}
+		return {"width": self.iconWidth, "height": self.iconHeight}
 
 	def toggleSelection(self, enabled):
 		self.selectionEnabled = enabled
@@ -232,7 +265,8 @@ class EmbyGridList(GUIComponent):
 				if parent_icon_img:
 					item_id = itm.get("Id")
 					icon_img = parent_icon_img
-				f_name = f"{config.plugins.e2embyclient.thumbcache_loc.value}{EMBY_THUMB_CACHE_DIR}/{item_id}_{self.iconWidth}x{self.iconHeight}_{icon_img}__{self.iconWidth}_{self.iconHeight}.jpg"
+				size_addon = "" if self.fit_icons else f"{self.iconWidth}x{self.iconHeight}"
+				f_name = f"{config.plugins.e2embyclient.thumbcache_loc.value}{EMBY_THUMB_CACHE_DIR}/{item_id}_{size_addon}_{icon_img}__{self.iconWidth * (2 if self.fit_icons else 1)}_{self.iconHeight * (2 if self.fit_icons else 1)}.jpg"
 				if f_name in DIRECTORY_PARSER.THUMBS:
 					self.thumbs[item_id] = f_name
 		self.l.setList(items)
@@ -300,7 +334,7 @@ class EmbyGridList(GUIComponent):
 		if item_index not in self.updatingIndexesInProgress:
 			self.updatingIndexesInProgress.append(item_index)
 
-		icon_pix = EmbyApiClient.getItemImage(widget_id=self.widget_id, item_id=item_id, logo_tag=icon_img, width=self.iconWidth, height=self.iconHeight, image_type=self.icon_type)
+		icon_pix = EmbyApiClient.getItemImage(widget_id=self.widget_id, item_id=item_id, logo_tag=icon_img, image_type=self.icon_type, **self.imageSizeArgs())
 		if not self.isIndexInCurrentPage(item_index):
 			return
 		if not icon_pix:
@@ -317,7 +351,7 @@ class EmbyGridList(GUIComponent):
 			if parent_b_item_id:
 				item_id = parent_b_item_id
 
-			icon_pix = EmbyApiClient.getItemImage(widget_id=self.widget_id, item_id=item_id, logo_tag=icon_img, width=self.iconWidth, height=self.iconHeight, image_type="Backdrop")
+			icon_pix = EmbyApiClient.getItemImage(widget_id=self.widget_id, item_id=item_id, logo_tag=icon_img, image_type="Backdrop", **self.imageSizeArgs())
 			if not self.isIndexInCurrentPage(item_index):
 				return
 
@@ -344,6 +378,27 @@ class EmbyGridList(GUIComponent):
 				threads.deferToThread(self.runRedrawingQueueProcess)
 		else:
 			self.instance.redrawItemByIndex(index)
+
+	def appendCompactOverlay(self, res, item, text):
+		"""Photos carry no caption; folders, tags and videos need their name drawn on the tile."""
+		item_type = item.get("Type")
+		if item_type == "Photo":
+			return
+		if item_type == "Video":
+			bar_h = 36
+			res.append(MultiContentEntryText(
+				pos=(self.spacing, self.spacing + self.iconHeight - bar_h), size=(self.iconWidth, bar_h),
+				font=0, flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER | RT_BLEND | RT_ELLIPSIS,
+				text=text, backcolor=0x99000000, backcolor_sel=0x99000000,
+				color=0xffffff, color_sel=0xffffff))
+			res.append(MultiContentEntryPixmapAlphaBlend(
+				pos=(self.spacing + (self.iconWidth - 48) // 2, self.spacing + (self.iconHeight - bar_h - 48) // 2), size=(48, 48),
+				png=self.play_icon, flags=BT_SCALE | BT_KEEP_ASPECT_RATIO))
+		else:  # folder / album / tag: name centered on the tile
+			res.append(MultiContentEntryText(
+				pos=(self.spacing + 10, self.spacing), size=(self.iconWidth - 20, self.iconHeight),
+				font=0, flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER | RT_BLEND | RT_WRAP,
+				text=text, color=0xffffff, color_sel=0xffffff))
 
 	def buildEntry(self, item_index, item, item_name, item_icon, played_perc, has_backdrop):
 		self.index_currently_redrawing = item_index
@@ -397,12 +452,15 @@ class EmbyGridList(GUIComponent):
 		if premiereDate:
 			text1 = f"({premiereDate})"
 
-		res.append(MultiContentEntryText(
-			pos=(self.spacing, self.iconHeight + 32), size=(self.iconWidth, 25),
-			font=0, flags=RT_HALIGN_CENTER | RT_BLEND,
-			text=text,
-			color=0xffffff, color_sel=0xffffff))
-		if text1:
+		if self.compact:
+			self.appendCompactOverlay(res, item, text)
+		else:
+			res.append(MultiContentEntryText(
+				pos=(self.spacing, self.iconHeight + 32), size=(self.iconWidth, 25),
+				font=0, flags=RT_HALIGN_CENTER | RT_BLEND,
+				text=text,
+				color=0xffffff, color_sel=0xffffff))
+		if text1 and not self.compact:
 			res.append(MultiContentEntryText(
 				pos=(self.spacing, self.iconHeight + 62), size=(self.iconWidth, 25),
 				font=0, flags=RT_HALIGN_CENTER | RT_BLEND,

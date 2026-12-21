@@ -16,7 +16,7 @@ from Tools.LoadPixmap import LoadPixmap
 from . import _
 from .EmbyNotification import ShowEmbyTimeoutNotification
 from .Variables import REQUEST_USER_AGENT, EMBY_THUMB_CACHE_DIR, EMBY_ACCENT_GREEN_RGB, SERVER_AUTO, SERVER_EMBY, SERVER_JELLYFIN
-from .HelperFunctions import crop_image_from_bytes, crop_to_circle, generate_generic_avatar, resize_and_center_image, resize_fit_width_crop_height
+from .HelperFunctions import crop_image_from_bytes, crop_to_circle, generate_generic_avatar, resize_and_center_image, resize_cover_crop, resize_fit_width_crop_height
 
 
 class DirectoryParser:
@@ -724,6 +724,62 @@ class EmbyRestClient():
 			ShowEmbyTimeoutNotification()
 		return items  # sorted_items
 
+	def _getItemsList(self, url):
+		items = []
+		headers = self.constructHeaders()
+		has_timeout_or_error = True
+		for attempt in range(config.plugins.e2embyclient.conretries.value):
+			try:
+				response = get(url, headers=headers, timeout=(config.plugins.e2embyclient.con_timeout.value, config.plugins.e2embyclient.read_con_timeout.value))
+				if response.status_code != 404:
+					items = loads(response.content).get('Items') or []
+				has_timeout_or_error = False
+				break
+			except TimeoutError:
+				pass
+			except ReadTimeout:
+				pass
+			except:
+				break
+		if has_timeout_or_error:
+			ShowEmbyTimeoutNotification()
+		return items
+
+	def getFolderItems(self, parent_id, sort_by="SortName", sort_order="Ascending", query=""):
+		"""Direct children (sub folders, photos, videos) of a folder in a photo / home video library."""
+		url = f"{self.server_root}{self.api_prefix}/Users/{self.user_id}/Items?ParentId={parent_id}&SortBy={sort_by}&SortOrder={sort_order}&Fields=SortName,PremiereDate,DateCreated,Overview,ChildCount{query}"
+		return self._getItemsList(url)
+
+	def getMediaItemsRecursive(self, library_id, include_types, sort_by="SortName", sort_order="Ascending", query=""):
+		"""All items of the given types (e.g. "Video", "Photo") anywhere below a library; query may add &Tags=..."""
+		url = f"{self.server_root}{self.api_prefix}/Users/{self.user_id}/Items?Recursive=true&SortBy={sort_by}&SortOrder={sort_order}&IncludeItemTypes={include_types}&ParentId={library_id}&Fields=SortName,PremiereDate,DateCreated,Overview{query}"
+		return self._getItemsList(url)
+
+	def getLibraryTags(self, library_id):
+		values = self.getFilterValues(library_id, "Video,Photo")
+		return sorted(values.get("Tags") or [], key=str.casefold)
+
+	def getPhoto(self, item_id, tag, width, height):
+		"""Download a photo scaled to fit width x height (centered on black); returns a pixmap or None."""
+		url = f"{self.server_root}{self.api_prefix}/Items/{item_id}/Images/Primary?quality=85&format=jpg&MaxWidth={width}&MaxHeight={height}"
+		if tag:
+			url += f"&tag={tag}"
+		try:
+			response = get(url, headers=self.constructHeaders(), timeout=(config.plugins.e2embyclient.con_timeout.value, config.plugins.e2embyclient.read_con_timeout.value * 3))
+			if response.status_code != 200:
+				return None
+			path = f"/tmp{EMBY_THUMB_CACHE_DIR}/photo_{item_id}.jpg"
+			resize_and_center_image(response.content, (width, height), path)
+			pix = LoadPixmap(path)
+			try:
+				remove(path)
+			except OSError:
+				pass
+			return pix
+		except Exception as ex:
+			print(f"{self.log_tag}[EmbyRestClient][getPhoto] error: {ex}")
+			return None
+
 	def getAlbumsForLibrary(self, library_id, sort_by="SortName", sort_order="Ascending", query=""):
 		items = []
 		headers = self.constructHeaders()
@@ -843,6 +899,8 @@ class EmbyRestClient():
 			includeItems = "Series&IsFolder=true&Recursive=true"
 		elif type == "music":
 			includeItems = "Audio&Recursive=true"
+		elif type in ("homevideos", "photos"):
+			includeItems = "Photo,Video&Recursive=true"
 		if self.isJellyfin and type != "music":
 			# pick a random page of 100 instead of fetching the entire library
 			items, total_items = self.getItemPages("DateCreated", includeItems, f"&ParentId={parent_id}", limit=1, start_index=0)
@@ -920,6 +978,8 @@ class EmbyRestClient():
 					if req_width > 0 and req_height > 0:
 						if fit_type == "fit_width_crop_height":
 							resize_fit_width_crop_height(response.content, (req_width, req_height), im_tmp_path)
+						elif fit_type == "cover":
+							resize_cover_crop(response.content, (req_width, req_height), im_tmp_path)
 						else:
 							resize_and_center_image(response.content, (req_width, req_height), im_tmp_path)
 					else:

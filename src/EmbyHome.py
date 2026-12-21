@@ -626,8 +626,9 @@ class E2EmbyHome(NotificationalScreen):
 			# Audio items never have their own BackdropImageTags - fall back to
 			# the track's (or its album's) cover art, cropped/masked the same
 			# way a real backdrop would be, so a highlighted music library
-			# isn't left with a blank backdrop.
-			if itemType == "Audio":
+			# isn't left with a blank backdrop. Photos and home videos have
+			# no backdrops either, so they use their own Primary image the same way.
+			if itemType in ("Audio", "Photo", "Video"):
 				cover_item_id = orig_item_id
 				cover_tag = item.get("ImageTags", {}).get("Primary")
 				if not cover_tag:
