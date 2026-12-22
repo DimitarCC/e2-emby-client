@@ -35,7 +35,7 @@ def initConfig():
 	config.plugins.e2embyclient.changedelay = ConfigSelection(default=150, choices=choicelist)
 	isServiceAppInstalled = isPluginInstalled("ServiceApp")
 	play_system_choices = [("4097", "HiPlayer" if BoxInfo.getItem("mediaservice") == "servicehisilicon" else "GStreamer")]
-	if isServiceAppInstalled:
+	if isServiceAppInstalled or BoxInfo.getItem("distro") == "openvix":
 		play_system_choices.append(("5002", "Exteplayer3"))
 	config.plugins.e2embyclient.play_system = ConfigSelection(default="4097", choices=play_system_choices)
 	subs_encoddings_choices = [("latin1", "Latin"), ("windows-1251", "Cyrillic"), ("Shift_JIS", "Japanese/日本語"), ("Big5", "Chinese (Traditional)/繁體中文"), ("GB2312", "Chinese (Simplified)/简体中文"), ("Windows-1256", "Arabic/العربية")]
