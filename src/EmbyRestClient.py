@@ -5,6 +5,7 @@ from requests.exceptions import ReadTimeout
 import random
 from secrets import choice
 from shutil import copyfile
+from unicodedata import normalize
 from urllib.parse import quote
 
 from PIL import Image
@@ -42,13 +43,21 @@ class DirectoryParser:
 DIRECTORY_PARSER = DirectoryParser()
 
 
+def toHeaderSafe(value, fallback="Enigma2"):
+	# HTTP headers need plain ASCII. NFKD turns superscripts, subscripts etc. into normal characters, whatever has no ASCII form is dropped.
+	text = normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode("ascii")
+	# quotes would break the quoted header fields, control characters are rejected by requests
+	text = "".join(char for char in text if char.isprintable() and char != '"')
+	return " ".join(text.split()) or fallback
+
+
 class EmbyRestClient():
 	def __init__(self, device_name, device_id):
 		self.server_root = ""
 		self.access_token = None
 		self.user_id = None
-		self.device_name = device_name
-		self.device_id = device_id
+		self.device_name = str(device_name or "Enigma2")
+		self.device_id = toHeaderSafe(device_id)
 		self.userSettings = {}
 		self.userData = {}
 		self.authorized_connection = None
@@ -85,14 +94,16 @@ class EmbyRestClient():
 		return "[E2JellyfinClient]" if self.isJellyfin else "[E2EmbyClient]"
 
 	def constructHeaders(self):
+		# percent encoded: headers stay ASCII and the server decodes it back to the original name
+		device_name = quote(self.device_name, safe="", errors="replace")
 		headers = {'User-Agent': REQUEST_USER_AGENT}
 		if self.isJellyfin:
-			auth = f'MediaBrowser Client="{self.client_name}", Device="{self.device_name}", DeviceId="{self.device_id}", Version="1.0.0"'
+			auth = f'MediaBrowser Client="{self.client_name}", Device="{device_name}", DeviceId="{self.device_id}", Version="1.0.0"'
 			if self.access_token:
 				auth += f', Token="{self.access_token}"'
 			headers["Authorization"] = auth
 		else:
-			headers["X-Emby-Authorization"] = f'Emby UserId="", Client="{self.client_name}", Device="{self.device_name}", DeviceId="{self.device_id}", Version="1.0.0"'
+			headers["X-Emby-Authorization"] = f'Emby UserId="", Client="{self.client_name}", Device="{device_name}", DeviceId="{self.device_id}", Version="1.0.0"'
 			if self.access_token:
 				headers["X-Emby-Token"] = self.access_token
 		return headers
