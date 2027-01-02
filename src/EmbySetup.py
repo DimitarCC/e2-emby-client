@@ -6,6 +6,7 @@ from Screens.Setup import Setup
 from Tools.BoundFunction import boundFunction
 from Tools.Directories import isPluginInstalled
 from . import _, PluginLanguageDomain
+from .HelperFunctions import isFFPlayer
 from .Variables import SERVER_AUTO, SERVER_EMBY, SERVER_JELLYFIN
 
 
@@ -18,6 +19,18 @@ def initConnection(index):
 	config.plugins.e2embyclient.connections[index].password = ConfigText(default="password", visible_width=50, fixed_size=False)
 	config.plugins.e2embyclient.connections[index].servertype = ConfigSelection(default=SERVER_AUTO, choices=[(SERVER_AUTO, _("Auto detect")), (SERVER_EMBY, "Emby"), (SERVER_JELLYFIN, "Jellyfin")])
 	return config.plugins.e2embyclient.connections[index]
+
+
+def getPlaySystemChoices():
+	# with "4097" taken over by FFPlayer, "5002" would be the very same player
+	if isFFPlayer("4097"):
+		return [("4097", "FFPlayer")]
+	choices = [("4097", "HiPlayer" if BoxInfo.getItem("mediaservice") == "servicehisilicon" else "GStreamer")]
+	if isFFPlayer("5002"):
+		choices.append(("5002", "FFPlayer"))
+	elif isPluginInstalled("ServiceApp") or BoxInfo.getItem("distro") == "openvix":
+		choices.append(("5002", "Exteplayer3"))
+	return choices
 
 
 def initConfig():
@@ -33,11 +46,7 @@ def initConfig():
 	config.plugins.e2embyclient.connections = ConfigSubList()
 	choicelist = [(i, "%d ms" % i) for i in range(50, 1500, 50)]  # noqa: F821
 	config.plugins.e2embyclient.changedelay = ConfigSelection(default=150, choices=choicelist)
-	isServiceAppInstalled = isPluginInstalled("ServiceApp")
-	play_system_choices = [("4097", "HiPlayer" if BoxInfo.getItem("mediaservice") == "servicehisilicon" else "GStreamer")]
-	if isServiceAppInstalled or BoxInfo.getItem("distro") == "openvix":
-		play_system_choices.append(("5002", "Exteplayer3"))
-	config.plugins.e2embyclient.play_system = ConfigSelection(default="4097", choices=play_system_choices)
+	config.plugins.e2embyclient.play_system = ConfigSelection(default="4097", choices=getPlaySystemChoices())
 	subs_encoddings_choices = [("latin1", "Latin"), ("windows-1251", "Cyrillic"), ("Shift_JIS", "Japanese/日本語"), ("Big5", "Chinese (Traditional)/繁體中文"), ("GB2312", "Chinese (Simplified)/简体中文"), ("Windows-1256", "Arabic/العربية")]
 	config.plugins.e2embyclient.encodding_nonutf_subs = ConfigSelection(default="latin1", choices=subs_encoddings_choices)
 	config.plugins.e2embyclient.show_skip_intro_button = ConfigYesNo(default=True)
@@ -68,6 +77,8 @@ class EmbySetup(Setup):
 		self.connections = []
 		self.connectionItems = []
 		self.createItems()
+		# the 4097 player can be switched in the system settings at any time
+		config.plugins.e2embyclient.play_system.setChoices(getPlaySystemChoices(), default="4097")
 		Setup.__init__(self, session, "e2embyclient", plugin="Extensions/E2EmbyClient", PluginLanguageDomain=PluginLanguageDomain)
 		self["key_yellow"] = StaticText(_("Add"))
 		self["key_blue"] = StaticText(_("Remove"))

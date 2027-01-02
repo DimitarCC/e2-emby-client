@@ -6,9 +6,19 @@ from typing import Iterable, Callable, TypeVar
 from PIL import Image, ImageDraw
 
 from Components.config import config
+from Components.SystemInfo import BoxInfo
 
 from .Variables import EMBY_THUMB_CACHE_DIR, EMBY_ACCENT_GREEN_RGB
 from . import _
+
+
+def isFFPlayer(play_system):
+	# OpenViX's built in FFPlayer always plays "5002" and also takes over
+	# "4097" when "Play 4097 services with FFPlayer" is enabled. That setting
+	# can change at runtime, so don't cache the result across playbacks.
+	if play_system == "4097":
+		return bool(BoxInfo.getItem("FFPlayerFor4097"))
+	return play_system == "5002" and bool(BoxInfo.getItem("Ext3Service"))
 
 
 def convert_ticks_to_time(ticks, is_chapters=False):

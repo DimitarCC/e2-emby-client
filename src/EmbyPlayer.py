@@ -3,7 +3,7 @@
 from requests import get, post, delete
 from requests.exceptions import ReadTimeout
 from uuid import uuid4
-from time import sleep
+from time import monotonic, sleep
 
 from twisted.internet import threads
 
@@ -35,7 +35,7 @@ from .EmbyPlayerInfobarInfo import EmbyPlayerInfobarInfo
 from .EmbyRestClient import EmbyApiClient
 from .EmbySkipIntroScreen import showSkipIntroScreen, hideSkipIntroScreen
 from .EmbyUpNextScreen import showUpNextScreen, hideUpNextScreen, updateUpNextCountdown, moveUpNextSelectionLeft, moveUpNextSelectionRight, activateUpNextSelectedButton, UP_NEXT_COUNTDOWN_SECONDS
-from .HelperFunctions import convert_ticks_to_time
+from .HelperFunctions import convert_ticks_to_time, isFFPlayer
 from .Variables import SUBTITLE_TUPLE_SIZE, EMBY_THUMB_CACHE_DIR, DISTRO
 
 DISTRO = BoxInfo.getItem("distro")
@@ -47,6 +47,7 @@ class EmbyPlayer(MoviePlayer):
 	SEEKABLE_POLL_INTERVAL = 50  # ms - how often to poll isCurrentlySeekable() while waiting
 	SEEKABLE_POLL_TIMEOUT = 10000  # ms - give up waiting for seekability after this long
 	AUDIO_OFFSET_MIN_SETTLE_MS = 750  # ms - minimum time to let the reported position settle before trusting it
+	SEEK_HOLD_TIMEOUT = 30  # s - how long a seek target may stand in for a position FFPlayer does not know yet
 
 	skin = ["""<screen name="EmbyPlayer" position="fill" flags="wfNoBorder" backgroundColor="#ff000000">
 					<widget name="audio_bg" position="0,0" size="e,e" zPosition="-2" backgroundColor="#00000000" alphaBlend="1" />
@@ -184,14 +185,19 @@ class EmbyPlayer(MoviePlayer):
 		self.__event_tracker = ServiceEventTracker(screen=self, eventmap=eventmap)
 
 	def __usesUrlPlaybackParams(self):
-		# e2startoffset/e2audiotrack/e2subtitletrack are only parsed by
-		# OpenViX's eServiceMP3 (play_system "4097") - HiPlayer (the
-		# servicehisilicon build of the same service ID) and Exteplayer3
-		# ("5002") have no equivalent, so they must keep landing on position
-		# 0/track 0 and correcting afterward via the explicit seek/track-
-		# switch path below (see setPlayingItem/__initTrackProcess/
-		# __initSeekProcess).
-		return DISTRO == "openvix" and MEDIASERVICE != "servicehisilicon" and config.plugins.e2embyclient.play_system.value == "4097"
+		# e2startoffset/e2audiotrack/e2subtitletrack are parsed by OpenViX's
+		# eServiceMP3 (play_system "4097") and by FFPlayer on images that set
+		# FFPlayerE2UrlParams. HiPlayer (the servicehisilicon build of 4097),
+		# Exteplayer3 and older FFPlayer builds have no equivalent, so they
+		# must keep landing on position 0/track 0 and correcting afterward via
+		# the explicit seek/track-switch path below (see setPlayingItem/
+		# __initTrackProcess/__initSeekProcess).
+		if DISTRO != "openvix":
+			return False
+		play_system = config.plugins.e2embyclient.play_system.value
+		if isFFPlayer(play_system):
+			return bool(BoxInfo.getItem("FFPlayerE2UrlParams"))
+		return MEDIASERVICE != "servicehisilicon" and play_system == "4097"
 
 	def buildServiceRef(self, item, is_trailer, trailer_url, startPos=None):
 		item_id = EmbyApiClient.parseItemId(item.get("Id", "0"))
@@ -224,6 +230,14 @@ class EmbyPlayer(MoviePlayer):
 				params.append(f"e2audiotrack={audioIndex}")
 				params.append(f"e2subtitletrack={sindex}")
 				directStreamUrl += ("&" if "?" in directStreamUrl else "?") + "&".join(params)
+			elif item.get("Type") != "Audio" and isFFPlayer(config.plugins.e2embyclient.play_system.value):
+				# FFPlayer reports its track list only some time after it is
+				# already seekable, so selectTrack() right after start can be
+				# a no-op - tell it which track to open with instead. The
+				# fragment is consumed by the player and not sent to the server.
+				audioIndex = self.getSelectedAudioSubStreamFromEmby(item)[0]
+				if audioIndex > 0:
+					directStreamUrl += f"#sapp_audio_id={audioIndex}"
 			url = f"{EmbyApiClient.server_root}{directStreamUrl}"
 			ref = eServiceReference("%s:0:1:%x:1009:1:CCCC0000:0:0:0:%s:%s" % (config.plugins.e2embyclient.play_system.value, EmbyApiClient.serviceRefId(item_id), url.replace(":", "%3a"), item_name))
 		if is_trailer and trailer_url:
@@ -247,10 +261,13 @@ class EmbyPlayer(MoviePlayer):
 		self.__cancelAudioOffsetRecheck()
 		self.is_trailer = is_trailer
 		self.uses_url_playback_params = self.__usesUrlPlaybackParams()
+		self.uses_ffplayer = isFFPlayer(config.plugins.e2embyclient.play_system.value)
 		self.service_start_done = False
 		self.init_seek_to = startPos
 		self.post_track_switch_seek_target = None
 		self.audio_pos_offset = 0
+		self.seek_hold_pos = None
+		self.seek_hold_until = 0
 		self.curAudioIndex = -1
 		self.CurIndexEmbeddedSubs = -1
 		self.curSubsIndex = -1
@@ -490,15 +507,40 @@ class EmbyPlayer(MoviePlayer):
 		# near the start of the stream, and the offset then stays constant
 		# for playback until the next seek - so re-measure it after every
 		# seek whose true target we know, rather than only near start.
-		if self.is_audio and config.plugins.e2embyclient.play_system.value == "4097" and target_seconds >= 0:
+		if self.is_audio and not self.uses_ffplayer and config.plugins.e2embyclient.play_system.value == "4097" and target_seconds >= 0:
 			self.__armAudioOffsetRecheck(target_seconds)
+
+	def __holdSeekPosition(self, target_seconds):
+		# After a seek FFPlayer reports position 0 until its decoder has a
+		# frame from the new place, which takes a while on a slow network
+		# stream - see getPosition().
+		if self.uses_ffplayer:
+			self.seek_hold_pos = max(0, target_seconds)
+			self.seek_hold_until = monotonic() + self.SEEK_HOLD_TIMEOUT
 
 	def doSeek(self, pts):
 		MoviePlayer.doSeek(self, pts)
+		self.__holdSeekPosition(pts / 90000)
 		self.__maybeArmAudioOffsetRecheck(pts / 90000)
 
 	def doSeekRelative(self, pts):
 		before = self.getPosition() or 0
+		if self.uses_ffplayer:
+			# FFPlayer counts a relative seek from its own position, which is
+			# 0 while an earlier seek is still loading - so seek to an
+			# absolute target counted from the position shown instead.
+			if self.getSeek() is None:
+				return
+			target = before + pts / 90000
+			length = self.getLength()
+			if length and target >= length:
+				target = length - 5
+			if self.seekstate == self.SEEK_STATE_EOF:
+				self.setSeekState(self.SEEK_STATE_PLAY)
+			self.doSeek(int(max(0, target) * 90000))
+			if abs(pts) > 100 and config.usage.show_infobar_on_skip.value:
+				self.showAfterSeek()
+			return
 		MoviePlayer.doSeekRelative(self, pts)
 		self.__maybeArmAudioOffsetRecheck(before + pts / 90000)
 
@@ -526,6 +568,7 @@ class EmbyPlayer(MoviePlayer):
 		seekable = self.__getSeekableService()
 		pos = seekable and seekable.getPlayPosition()
 		if pos is not None and not pos[0]:
+			self.__holdSeekPosition(pos[1] / 90000)
 			self.__maybeArmAudioOffsetRecheck(pos[1] / 90000)
 
 	def seekBack(self):
@@ -733,9 +776,11 @@ class EmbyPlayer(MoviePlayer):
 		if seek is None:
 			return None
 		pos = seek.getPlayPosition()
+		raw = 0 if pos[0] else pos[1] / 90000
+		if raw < 1 and self.seek_hold_pos is not None and monotonic() < self.seek_hold_until:
+			return self.seek_hold_pos
 		if pos[0]:
 			return 0
-		raw = pos[1] / 90000
 		if self.is_audio and self.audio_pos_offset:
 			# servicemp3/HiPlayer keeps reporting true_position + audio_pos_offset
 			# for the entire remainder of playback since the last seek, once
@@ -1103,10 +1148,12 @@ class EmbyPlayer(MoviePlayer):
 			service = self.session.nav.getCurrentService()
 			subtitle = service and service.subtitle()
 			subtitlelist = subtitle and subtitle.getSubtitleList()
-			if subtitlelist:
+			if subtitlelist and len(subtitlelist) > self.CurIndexEmbeddedSubs:
 				subtitleTrack = subtitlelist[self.CurIndexEmbeddedSubs]
 				self.enableSubtitle(subtitleTrack)
-			else:
+			elif not self.uses_ffplayer:
+				# FFPlayer fills the list some time after start and fires
+				# evUpdatedInfo again once it has, so keep the selection there.
 				self.CurIndexEmbeddedSubs = -1
 		elif self.curSubsIndex == -1 and not (self.selected_subtitle and len(self.selected_subtitle) > SUBTITLE_TUPLE_SIZE):
 			# An external subtitle selection is in-flight - runSubtitles() sets
@@ -1241,10 +1288,16 @@ class EmbyPlayer(MoviePlayer):
 				# subtitles, so there's nothing to select - and selectTrack()
 				# itself can re-open/re-negotiate the demux on servicemp3,
 				# which is enough on its own to drop playback away from true 0.
-				self.__setAudioTrack(aIndex=audioIndex)
+				# FFPlayer already opened with it (see buildServiceRef).
+				if not self.uses_ffplayer:
+					self.__setAudioTrack(aIndex=audioIndex)
 				self.runSubtitles(subtitle=subtitle, sindex=sindex)
 				if not subtitle and sindex > -1:
 					self.CurIndexEmbeddedSubs = sindex
+					if self.uses_ffplayer:
+						# its list may already be complete, with no further
+						# evUpdatedInfo to apply the selection from
+						self.__setSubtitleTrack()
 				self.curSubsIndex = subtitle[3] if subtitle else curSubIndex
 		self["info_line"].updateInfo(self.item, self.curAudioIndex, self.curSubsIndex)
 		threads.deferToThread(self.setPlaySessionParameters, self.curAudioIndex, self.curSubsIndex, init_play_pos)
@@ -1295,7 +1348,7 @@ class EmbyPlayer(MoviePlayer):
 			# or it re-introduces a double-flush flicker.
 			return
 		seek_to = self.init_seek_to if self.init_seek_to and self.init_seek_to > -1 else None
-		is_audio_pts_bug_case = self.is_audio and config.plugins.e2embyclient.play_system.value == "4097"
+		is_audio_pts_bug_case = self.is_audio and not self.uses_ffplayer and config.plugins.e2embyclient.play_system.value == "4097"
 		if self.uses_url_playback_params:
 			# The resume position was already applied by the backend from
 			# the e2startoffset URL param baked into the stream URL (see
@@ -1304,6 +1357,8 @@ class EmbyPlayer(MoviePlayer):
 			# track to correct for either (see __onInitAudioTrackSettle).
 			init_play_pos = int(seek_to) * 10_000_000 if seek_to is not None else -1
 			self.service_start_done = True
+			if seek_to is not None:
+				self.__holdSeekPosition(seek_to)
 			if is_audio_pts_bug_case:
 				self.__armAudioOffsetRecheck(seek_to if seek_to is not None else 0)
 			threads.deferToThread(self.setPlaySessionParameters, self.curAudioIndex, self.curSubsIndex, init_play_pos)
@@ -1318,14 +1373,16 @@ class EmbyPlayer(MoviePlayer):
 		# purely cosmetic (not a real seek from Emby's point of view), so it
 		# must never set init_play_pos/did_seek - see the servicemp3 nudge
 		# history for why an extra seekTo() here is treated carefully.
-		fake_zero_seek = seek_to is None and not self.is_audio
+		fake_zero_seek = seek_to is None and not self.is_audio and not self.uses_ffplayer
 
 		if seek_to is not None or fake_zero_seek:
 			pts = int(seek_to) * 90000 if seek_to is not None else 0
 			res = seekable.seekTo(pts)
-			len = seekable.getLength() if config.plugins.e2embyclient.play_system.value == "5002" else [0, 1]
+			# FFPlayer rejects seeks until it knows the length
+			len = seekable.getLength() if self.uses_ffplayer or config.plugins.e2embyclient.play_system.value == "5002" else [0, 1]
 			if res != -1 and len[1] > 0:
 				if seek_to is not None:
+					self.__holdSeekPosition(seek_to)
 					init_play_pos = int(seek_to) * 10_000_000
 					did_seek = True
 			elif self.init_seek_retry_elapsed < self.SEEKABLE_POLL_TIMEOUT:
@@ -1354,7 +1411,7 @@ class EmbyPlayer(MoviePlayer):
 			# straight from true 0.
 			self.__armAudioOffsetRecheck(seek_to if did_seek else 0)
 		threads.deferToThread(self.setPlaySessionParameters, self.curAudioIndex, self.curSubsIndex, init_play_pos)
-		if did_seek and not self.is_audio and config.plugins.e2embyclient.play_system.value in ("4097", "5002"):
+		if did_seek and not self.is_audio and not self.uses_ffplayer and config.plugins.e2embyclient.play_system.value in ("4097", "5002"):
 			# servicehisilicon/exteplayer3 can reset the audio track back to
 			# the stream default when the initial resume seek re-opens/
 			# re-negotiates the demux, so the track selected right after
@@ -1366,7 +1423,7 @@ class EmbyPlayer(MoviePlayer):
 			self.init_audio_track_settle_timer.start(config.plugins.e2embyclient.audio_track_change_settle_delay.value, True)
 
 	def __waitsForResumeEvent(self):
-		# Only eServiceMP3 on OpenViX (non-hisilicon) fires evResumed at all
+		# Only eServiceMP3 (non-hisilicon) and FFPlayer on OpenViX fire evResumed
 		# (see its doc comment in iservice.h) - it marks the point where a
 		# pending "&e2startoffset=" resume seek has actually landed and
 		# playback is running from it, which on that backend can happen a
@@ -1376,7 +1433,8 @@ class EmbyPlayer(MoviePlayer):
 		# that wrong initial frame - with no resume point there's nothing to
 		# wait for (evResumed never fires), so fall back to hiding as soon
 		# as a position is available, same as every other backend.
-		return self.uses_url_playback_params and bool(self.init_seek_to) and self.init_seek_to > -1
+		# e2startoffset=0 is not a resume, and FFPlayer sends no event for it
+		return self.uses_url_playback_params and bool(self.init_seek_to) and int(self.init_seek_to) > 0
 
 	def __evServiceResumed(self):
 		hideLoadingScreen()
